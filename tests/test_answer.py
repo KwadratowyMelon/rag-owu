@@ -23,19 +23,19 @@ def test_answer_returns_only_cited_sources(conn):
 
     def fake_chat(system, user):
         prompts.append(user)
-        return "Pożar jest objęty ochroną [2]. Numer spoza listy [7] jest pomijany."
+        return "Pożar jest objęty ochroną [F2]. Fragment spoza listy [F7] i punkt OWU [1] nie są cytatami."
 
     result = answer(conn, "czy pożar jest objęty?", fake_embed, fake_chat)
 
     assert result["sources"] == [{"id": 2, "source": "t.pdf", "page": 2}]
-    assert result["answer"].startswith("Pożar jest objęty ochroną [2].")
-    assert "[1] t.pdf, str. 1\nzalanie jest objęte" in prompts[0]
+    assert result["answer"].startswith("Pożar jest objęty ochroną [F2].")
+    assert "[F1] t.pdf, str. 1\nzalanie jest objęte" in prompts[0]
     assert prompts[0].endswith("Pytanie: czy pożar jest objęty?")
 
 
 def test_answer_refuses(conn):
     add_chunks(conn)
-    for reply in (REFUSAL_MARK, "Odpowiedź bez numeru fragmentu."):
+    for reply in (REFUSAL_MARK, "Odpowiedź bez numeru fragmentu.", "Sam numer punktu OWU [1]."):
         result = answer(conn, "pytanie", fake_embed, lambda system, user: reply)
         assert result == {"answer": NO_ANSWER, "sources": []}
 

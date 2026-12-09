@@ -41,12 +41,16 @@ def check_answer(case: dict, result: dict) -> dict:
     cites_expected = first_hit(cited, case["expected"]) is not None
     # strony spoza oczekiwanych nie muszą być błędem, ale często oznaczają zdania nie na temat
     extra = [page for source, page in cited if first_hit([(source, page)], case["expected"]) is None]
+    # numer w nawiasie, który nie wskazuje żadnego fragmentu, np. [67] (numer punktu OWU) albo [F9]
+    valid = {f"[F{source['id']}]" for source in result["sources"]}
+    bad = [mark for mark in re.findall(r"\[F?\d+\]", result["answer"]) if mark not in valid]
     return {
         "ok": not refused and not missing and cites_expected,
         "refused": refused,
         "missing": missing,
         "cites_expected": cites_expected,
         "extra": extra,
+        "bad": bad,
     }
 
 
@@ -84,6 +88,8 @@ def evaluate_answers(conn: psycopg.Connection, cases: list[dict]) -> None:
                 details.append("brak faktów: " + "; ".join(check["missing"]))
             if not check["cites_expected"] and not check["refused"]:
                 details.append("nie cytuje oczekiwanej strony")
+            if check["bad"]:
+                details.append("błędne oznaczenia: " + " ".join(check["bad"]))
         print(f"\n{'OK  ' if check['ok'] else 'ŹLE '} | {case['question']}\n       {result['answer']}")
         if details:
             print("       " + " | ".join(details))
@@ -99,6 +105,7 @@ def evaluate_answers(conn: psycopg.Connection, cases: list[dict]) -> None:
         f", z wszystkimi faktami: {sum(not c['missing'] for c in inside)}"
         f", cytuje oczekiwaną stronę: {sum(c['cites_expected'] for c in inside)}"
         f", cytaty spoza oczekiwanych stron: {sum(len(c['extra']) for c in inside)}"
+        f", błędne oznaczenia cytatów: {sum(len(c['bad']) for c in inside)}"
         f"\n  pytania spoza OWU, poprawna odmowa: {sum(c['refused'] for c in outside)}/{len(outside)}"
     )
 

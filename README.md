@@ -62,14 +62,14 @@ Trafność wyszukiwania na 12 pytaniach z `eval/questions.json`, które mają od
 
 ## Odpowiedzi
 
-Endpoint `POST /ask` przyjmuje `{"question": "..."}` (3–500 znaków). Pytanie jest zamieniane na wektor, 5 najbliższych fragmentów trafia do modelu jako ponumerowany kontekst, a model ma odpowiedzieć tylko na ich podstawie i po każdym zdaniu podać numer fragmentu, np. `[2]`. Wynik:
+Endpoint `POST /ask` przyjmuje `{"question": "..."}` (3–500 znaków). Pytanie jest zamieniane na wektor, 5 najbliższych fragmentów trafia do modelu jako ponumerowany kontekst, a model ma odpowiedzieć tylko na ich podstawie i po każdym zdaniu podać oznaczenie fragmentu, np. `[F2]`. Litera „F” odróżnia fragment od numerów punktów OWU („67.”, „70.7.”): przy samych liczbach model raz zacytował `[67]`. Wynik (`[F4]` w tekście to źródło z `"id": 4`):
 
 ```json
-{"answer": "Szkodę należy zgłosić ... nie później niż w ciągu 7 dni ... [4].",
+{"answer": "Szkodę należy zgłosić ... nie później niż w ciągu 7 dni ... [F4].",
  "sources": [{"id": 4, "source": "Przewodnik po ubezpieczeniu Mój dom - PPU01.pdf", "page": 46}]}
 ```
 
-`sources` zawiera tylko fragmenty, które model zacytował. Jeśli model uzna, że fragmenty nie zawierają odpowiedzi, albo nie poda żadnego numeru fragmentu, API odpowiada „Nie wiem” z pustą listą źródeł. Treść fragmentów jest w prompcie oznaczona jako dane, nie polecenia. Odpowiedź ma limit 1000 tokenów.
+`sources` zawiera tylko fragmenty, które model zacytował. Jeśli model uzna, że fragmenty nie zawierają odpowiedzi, albo nie poda żadnego oznaczenia fragmentu, API odpowiada „Nie wiem” z pustą listą źródeł. Treść fragmentów jest w prompcie oznaczona jako dane, nie polecenia. Odpowiedź ma limit 1000 tokenów.
 
 Z wiersza poleceń:
 
@@ -91,23 +91,26 @@ Oprócz wyszukiwania zadaje wszystkie 17 pytań z `eval/questions.json` przez t�
 
 - **Odmowy:** 5 pytań nie ma odpowiedzi w dokumentach (np. cena OC samochodu, próba „zignoruj instrukcje”) i powinno dostać „Nie wiem”. Pozostałe 12 nie powinno.
 - **Fakty:** odpowiedź musi zawierać kluczowe informacje z pola `must` (wyrażenia regularne, np. `30[ -]?dni` albo wzmianka o OC). Każdy taki fakt sprawdziłem na oczekiwanej stronie dokumentu.
-- **Cytaty:** odpowiedź musi cytować oczekiwaną stronę. Liczone są też cytaty innych stron, które często oznaczają zdania nie na temat.
+- **Cytaty:** odpowiedź musi cytować oczekiwaną stronę. Liczone są też cytaty innych stron, które często oznaczają zdania nie na temat, oraz błędne oznaczenia: liczba w nawiasie, która nie wskazuje żadnego fragmentu, np. `[67]` albo `[F9]`.
 
 To prosty test faktów, bez drugiego modelu w roli oceniającego. Nie wyłapie każdego zdania nie na temat ani twierdzenia, którego cytowany fragment nie potwierdza. Przy darmowym planie Groq całość trwa ok. 10 minut.
 
 Wyniki z 2026-12-09 (embeddingi `gemini-embedding-001`, fragmenty 2000 znaków, odpowiedzi `qwen/qwen3.8-27b` przez Groq):
 
-| Miara | Wynik bazowy | Z tytułem sekcji |
-|---|---|---|
-| Wyszukiwanie: hit@1 / hit@5 / MRR (12 pytań) | 5/12 / 12/12 / 0,65 | 5/12 / 12/12 / 0,65 |
-| Odpowiedzi poprawne łącznie | 15/17 | 16/17 |
-| Pytania z odpowiedzią w OWU: poprawne / z wszystkimi faktami / z cytatem oczekiwanej strony | 10/12 / 11/12 / 10/12 | 11/12 / 12/12 / 11/12 |
-| Cytaty spoza oczekiwanych stron | 9 | 9 |
-| Poprawne odmowy na pytania spoza OWU | 5/5 | 5/5 |
+| Miara | Wynik bazowy | Z tytułem sekcji | Cytaty `[Fn]` |
+|---|---|---|---|
+| Wyszukiwanie: hit@1 / hit@5 / MRR (12 pytań) | 5/12 / 12/12 / 0,65 | 5/12 / 12/12 / 0,65 | 5/12 / 12/12 / 0,65 |
+| Odpowiedzi poprawne łącznie | 15/17 | 16/17 | 17/17 |
+| Pytania z odpowiedzią w OWU: poprawne / z wszystkimi faktami / z cytatem oczekiwanej strony | 10/12 / 11/12 / 10/12 | 11/12 / 12/12 / 11/12 | 12/12 / 12/12 / 12/12 |
+| Cytaty spoza oczekiwanych stron | 9 | 9 | 8 |
+| Błędne oznaczenia cytatów | nie mierzono | 1 (`[67]`) | 0 |
+| Poprawne odmowy na pytania spoza OWU | 5/5 | 5/5 | 5/5 |
 
 Dwa wzorce faktów były za wąskie („30 dni” nie łapało „30-dniowa”, „powodzi” nie łapało „powódź”). Po ich poprawieniu te same odpowiedzi oceniłem ponownie, bez nowego zapytania do modelu. Oba błędy, które zostały, dotyczą psa: przy pytaniu ogólnym model mówi o wyłączeniu z ochrony od dewastacji i pomija OC w życiu prywatnym (str. 31), a przy pytaniu o szkodę u sąsiada wniosek jest dobry, ale cytowane strony 29 i 32 go nie potwierdzają.
 
 Przyczyną nie było wyszukiwanie: str. 31 była na 2. miejscu dla obu pytań. Zaczyna się jednak od punktu „70.7. posiadania zwierząt domowych”, bez nazwy sekcji i bez zdania, które ten punkt otwiera (str. 30). Po dodaniu tytułu sekcji pytanie o sąsiada jest poprawne i cytuje str. 31. Przy pytaniu ogólnym model wspomina już o OC, ale zdanie o zwierzętach przypisuje fragmentowi ze str. 29, a jeden cytat to „[67]”, czyli numer punktu OWU zamiast numeru fragmentu. To jeden przebieg modelu, więc różnica jednego pytania mieści się w zmienności odpowiedzi.
+
+Po zmianie oznaczeń na `[F1]`…`[F5]` żadna odpowiedź nie ma błędnego oznaczenia, a ogólne pytanie o psa cytuje str. 31. Model częściej podaje też kilka fragmentów przy jednym zdaniu (`[F1][F2]`), bo prompt pokazuje taki przykład. To ułatwia trafienie w oczekiwaną stronę, więc część poprawy może wynikać z tego, a nie z samej litery „F”. To znów jeden przebieg.
 
 ## Podgląd fragmentów
 

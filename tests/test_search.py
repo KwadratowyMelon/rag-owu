@@ -40,12 +40,15 @@ def test_embed_missing_then_search(conn):
 
 def test_check_answer():
     case = {"expected": [["Przewodnik", 46]], "must": ["7 dni", "zawiadom"]}
-    good = {"answer": "Trzeba zawiadomić w ciągu 7 dni [1].", "sources": [{"id": 1, "source": "Przewodnik.pdf", "page": 46}]}
-    assert check_answer(case, good) == {"ok": True, "refused": False, "missing": [], "cites_expected": True, "extra": []}
+    good = {"answer": "Trzeba zawiadomić w ciągu 7 dni [F1].", "sources": [{"id": 1, "source": "Przewodnik.pdf", "page": 46}]}
+    assert check_answer(case, good) == {
+        "ok": True, "refused": False, "missing": [], "cites_expected": True, "extra": [], "bad": []
+    }
 
-    wrong_page = {"answer": "W ciągu 7 dni [2].", "sources": [{"id": 2, "source": "Przewodnik.pdf", "page": 51}]}
+    wrong_page = {"answer": "W ciągu 7 dni [F2] [67] [F9].", "sources": [{"id": 2, "source": "Przewodnik.pdf", "page": 51}]}
     check = check_answer(case, wrong_page)
     assert not check["ok"] and check["missing"] == ["zawiadom"] and check["extra"] == [51]
+    assert check["bad"] == ["[67]", "[F9]"]
 
     refusal = {"answer": NO_ANSWER, "sources": []}
     assert check_answer(case, refusal)["refused"] and not check_answer(case, refusal)["ok"]
