@@ -27,7 +27,7 @@ def test_answer_returns_only_cited_sources(conn):
 
     result = answer(conn, "czy pożar jest objęty?", fake_embed, fake_chat)
 
-    assert result["sources"] == [{"id": 2, "source": "t.pdf", "page": 2}]
+    assert result["sources"] == [{"id": 2, "source": "t.pdf", "page": 2, "content": "pożar jest objęty"}]
     assert result["answer"].startswith("Pożar jest objęty ochroną [F2].")
     assert "[F1] t.pdf, str. 1\nzalanie jest objęte" in prompts[0]
     assert prompts[0].endswith("Pytanie: czy pożar jest objęty?")

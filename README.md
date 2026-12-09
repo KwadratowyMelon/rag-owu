@@ -42,7 +42,10 @@ LLM_BASE_URL=http://127.0.0.1:3001/v1
 EMBED_MODEL=gemini-embedding-001
 CHAT_MODEL=qwen/qwen3.8-27b
 LLM_API_KEY=twój-klucz
+JUDGE_MODEL=gpt-oss-120b
 ```
+
+`JUDGE_MODEL` jest potrzebny tylko do oceny odpowiedzi przez drugi model (`app.evaluate --judge`).
 
 Treść fragmentów i pytań trafia do wybranego dostawcy, więc w `data/` trzymaj tylko dokumenty bez danych osobowych. Darmowe plany mogą wykorzystywać przesłane dane do ulepszania usług.
 
@@ -68,10 +71,10 @@ Endpoint `POST /ask` przyjmuje `{"question": "..."}` (3–500 znaków). Pytanie 
 
 ```json
 {"answer": "Szkodę należy zgłosić ... nie później niż w ciągu 7 dni ... [F4].",
- "sources": [{"id": 4, "source": "Przewodnik po ubezpieczeniu Mój dom - PPU01.pdf", "page": 46}]}
+ "sources": [{"id": 4, "source": "Przewodnik po ubezpieczeniu Mój dom - PPU01.pdf", "page": 46, "content": "..."}]}
 ```
 
-`sources` zawiera tylko fragmenty, które model zacytował. Jeśli model uzna, że fragmenty nie zawierają odpowiedzi, albo nie poda żadnego oznaczenia fragmentu, API odpowiada „Nie wiem” z pustą listą źródeł. Treść fragmentów jest w prompcie oznaczona jako dane, nie polecenia. Odpowiedź ma limit 1000 tokenów.
+`sources` zawiera tylko fragmenty, które model zacytował, z ich treścią (`content`), żeby dało się sprawdzić cytat. Jeśli model uzna, że fragmenty nie zawierają odpowiedzi, albo nie poda żadnego oznaczenia fragmentu, API odpowiada „Nie wiem” z pustą listą źródeł. Treść fragmentów jest w prompcie oznaczona jako dane, nie polecenia. Odpowiedź ma limit 1000 tokenów.
 
 Z wiersza poleceń:
 
@@ -95,7 +98,26 @@ Oprócz wyszukiwania zadaje wszystkie 30 pytań z `eval/questions.json` przez t�
 - **Fakty:** odpowiedź musi zawierać kluczowe informacje z pola `must` (wyrażenia regularne, np. `30[ -]?dni` albo wzmianka o OC). Każdy taki fakt sprawdziłem na oczekiwanej stronie dokumentu.
 - **Cytaty:** odpowiedź musi cytować oczekiwaną stronę. Liczone są też cytaty innych stron, które często oznaczają zdania nie na temat, oraz błędne oznaczenia: liczba w nawiasie, która nie wskazuje żadnego fragmentu, np. `[67]` albo `[F9]`.
 
-To prosty test faktów, bez drugiego modelu w roli oceniającego. Nie wyłapie każdego zdania nie na temat ani twierdzenia, którego cytowany fragment nie potwierdza. Przy darmowym planie Groq całość trwa ok. 15–20 minut i zużywa dużą część dziennego limitu tokenów.
+Wzorce `must` to prosty test faktów: nie wyłapią zdania nie na temat ani twierdzenia, którego cytowany fragment nie potwierdza. Przy darmowym planie Groq całość trwa ok. 15–20 minut i zużywa dużą część dziennego limitu tokenów.
+
+### Sędzia (LLM-as-judge)
+
+```powershell
+.venv\Scripts\python -m app.evaluate --judge
+```
+
+Każdą odpowiedź, która nie jest odmową, ocenia drugi model (`JUDGE_MODEL`). Dostaje pytanie, odpowiedź i treść cytowanych fragmentów, a zwraca JSON: listę zdań, których cytowany fragment nie potwierdza, i czy odpowiedź dotyczy pytania. Sędzia to `gpt-oss-120b` przez Groq, z innej rodziny niż model odpowiadający, żeby model nie oceniał sam siebie. Werdykt jest osobną miarą i nie zmienia wyniku „poprawne”, bo sędzia też się myli. Werdykty są zapisywane razem z odpowiedziami.
+
+Sprawdzenie sędziego na 5 prawdziwych odpowiedziach i 3 celowo zepsutych (2026-12-09):
+
+| Przypadek | Werdykt |
+|---|---|
+| Zmieniona liczba („5 lat” → „10 lat” przy naprawie AGD) | wykryte zdanie |
+| Dopisane zmyślone zdanie (odsetki 1% za dzień opóźnienia) | wykryte zdanie |
+| Odpowiedź o przepięciu na pytanie o reklamację | „nie odpowiada na pytanie” |
+| 5 prawdziwych odpowiedzi | 4 bez uwag; 1 zdanie oznaczone niesłusznie |
+
+Niesłusznie oznaczony był wniosek „telewizora nie ma na liście wyłączeń, więc szkoda jest objęta”. Wynika on z fragmentu, ale sędzia uznał go za niepoparty, mimo że prompt dopuszcza takie wnioski. Sędzia jest więc raczej za surowy niż za łagodny. To mała próba, a nie pomiar trafności sędziego.
 
 Każda odpowiedź trafia od razu do `eval/answers.json` (poza repozytorium). Kolejne uruchomienie pyta model tylko o pytania bez zapisanej odpowiedzi, np. te, które dostały błąd 429, a zapisane ocenia ponownie, więc poprawka wzorca `must` nie kosztuje zapytań. Zapis obowiązuje dla tego samego modelu czatu, modelu embeddingów i promptu; po ich zmianie odpowiedzi liczą się od nowa. Po ponownym wczytaniu dokumentów trzeba to wymusić:
 

@@ -47,7 +47,9 @@ def answer(
     # bez cytatu nie da się pokazać źródła, więc taka odpowiedź też jest odmową
     if REFUSAL_MARK in reply or not cited:
         return {"answer": NO_ANSWER, "sources": []}
-    sources = [{"id": n, "source": results[n - 1][0], "page": results[n - 1][1]} for n in cited]
+    sources = [
+        {"id": n, "source": results[n - 1][0], "page": results[n - 1][1], "content": results[n - 1][2]} for n in cited
+    ]
     return {"answer": reply, "sources": sources}
 
 
