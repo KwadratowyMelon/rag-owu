@@ -1,0 +1,53 @@
+from fastapi.testclient import TestClient
+
+from app.answer import NO_ANSWER, REFUSAL_MARK, answer
+from app.main import app
+from tests.conftest import vector
+
+
+def fake_embed(texts):
+    return [vector(1, 0) for _ in texts], 0
+
+
+def add_chunks(conn):
+    for page, (content, first) in enumerate([("zalanie jest objęte", 1.0), ("pożar jest objęty", 0.5)], start=1):
+        conn.execute(
+            "INSERT INTO chunks (source, page, chunk_index, content, embedding) VALUES ('t.pdf', %s, 0, %s, %s::vector)",
+            (page, content, str(vector(first, 1 - first))),
+        )
+
+
+def test_answer_returns_only_cited_sources(conn):
+    add_chunks(conn)
+    prompts = []
+
+    def fake_chat(system, user):
+        prompts.append(user)
+        return "Pożar jest objęty ochroną [2]. Numer spoza listy [7] jest pomijany."
+
+    result = answer(conn, "czy pożar jest objęty?", fake_embed, fake_chat)
+
+    assert result["sources"] == [{"id": 2, "source": "t.pdf", "page": 2}]
+    assert result["answer"].startswith("Pożar jest objęty ochroną [2].")
+    assert "[1] t.pdf, str. 1\nzalanie jest objęte" in prompts[0]
+    assert prompts[0].endswith("Pytanie: czy pożar jest objęty?")
+
+
+def test_answer_refuses(conn):
+    add_chunks(conn)
+    for reply in (REFUSAL_MARK, "Odpowiedź bez numeru fragmentu."):
+        result = answer(conn, "pytanie", fake_embed, lambda system, user: reply)
+        assert result == {"answer": NO_ANSWER, "sources": []}
+
+
+def test_answer_without_chunks_skips_model(conn):
+    def fail_chat(system, user):
+        raise AssertionError("model nie powinien być wołany")
+
+    assert answer(conn, "pytanie", fake_embed, fail_chat) == {"answer": NO_ANSWER, "sources": []}
+
+
+def test_ask_validates_question():
+    client = TestClient(app)
+    assert client.post("/ask", json={"question": "x"}).status_code == 422
+    assert client.post("/ask", json={"question": "x" * 501}).status_code == 422

@@ -1,0 +1,6 @@
+fastapi
+uvicorn
+psycopg[binary]
+pypdf
+pytest
+httpx

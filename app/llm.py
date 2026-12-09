@@ -1,0 +1,75 @@
+"""Klient dowolnego API zgodnego z OpenAI: embeddingi i czat. README opisuje dostawców."""
+
+import time
+
+import httpx
+
+from app.config import setting
+
+DIMENSIONS = 1536  # tyle samo co kolumna w db/init.sql; zmiana wymaga przeliczenia wszystkiego
+RETRIES = 4
+MAX_WAIT = 60  # sekund; darmowe plany liczą limity tokenów na minutę
+# limit długości odpowiedzi: koszt, a w darmowych planach także rezerwacja limitu tokenów na minutę
+MAX_ANSWER_TOKENS = 1000
+
+
+class LLMError(RuntimeError):
+    """Błąd konfiguracji lub odpowiedzi API. Komunikat nigdy nie zawiera klucza."""
+
+
+def api_key() -> str:
+    key = setting("LLM_API_KEY")
+    if not key:
+        raise LLMError("Brak LLM_API_KEY (plik .env lub zmienna środowiskowa)")
+    if not key.isascii() or any(char.isspace() for char in key):
+        # bez tego błąd biblioteki HTTP mógłby wypisać klucz
+        raise LLMError("LLM_API_KEY zawiera niedozwolone znaki")
+    return key
+
+
+def post(path: str, payload: dict, label: str) -> dict:
+    for attempt in range(1, RETRIES + 1):
+        response = httpx.post(
+            setting("LLM_BASE_URL").rstrip("/") + path,
+            headers={"Authorization": f"Bearer {api_key()}"},
+            json=payload,
+            timeout=120,
+        )
+        if response.status_code != 429 or attempt == RETRIES:
+            break
+        # Retry-After bywa zawyżony: FreeLLMAPI podaje najbliższy koniec blokady dowolnego modelu,
+        # czasem za dobę. Limity na minutę mijają szybciej, więc czekamy najwyżej MAX_WAIT.
+        # ponytail: proste czekanie; kolejka zadań, gdy dokumentów będą tysiące
+        wait = min(float(response.headers.get("retry-after") or MAX_WAIT), MAX_WAIT)
+        print(f"{label}: limit zapytań (429), czekam {wait:.0f} s")
+        time.sleep(wait)
+    if response.is_error:
+        # bez treści "message": przy błędnym kluczu zawiera jego fragment
+        try:
+            code = response.json().get("error", {}).get("code")
+        except ValueError:
+            code = None
+        hint = ": limit darmowego planu, spróbuj za kilka minut" if response.status_code == 429 else ""
+        raise LLMError(f"{label}: HTTP {response.status_code} ({code}){hint}")
+    return response.json()
+
+
+def embed_texts(texts: list[str]) -> tuple[list[list[float]], int]:
+    """Zwraca wektory w kolejności tekstów oraz liczbę zużytych tokenów (0, gdy API jej nie podaje)."""
+    model = setting("EMBED_MODEL")
+    # modele z MRL (OpenAI v3, Gemini) skracają wektor do żądanej długości
+    body = post("/embeddings", {"model": model, "input": texts, "dimensions": DIMENSIONS}, f"Embeddingi ({model})")
+    vectors = [item["embedding"] for item in sorted(body["data"], key=lambda item: item["index"])]
+    if len(vectors) != len(texts) or any(len(vector) != DIMENSIONS for vector in vectors):
+        raise LLMError(f"Embeddingi ({model}): zła liczba lub długość wektorów, oczekiwano {DIMENSIONS}")
+    usage = body.get("usage") or {}
+    return vectors, usage.get("total_tokens") or usage.get("prompt_tokens") or 0
+
+
+def chat(system: str, user: str) -> str:
+    model = setting("CHAT_MODEL")
+    if not model:
+        raise LLMError("Brak CHAT_MODEL (plik .env lub zmienna środowiskowa)")
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    body = post("/chat/completions", {"model": model, "temperature": 0, "max_tokens": MAX_ANSWER_TOKENS, "messages": messages}, f"Czat ({model})")
+    return body["choices"][0]["message"].get("content") or ""

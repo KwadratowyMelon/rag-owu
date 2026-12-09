@@ -1,0 +1,12 @@
+[
+  {"question": "Ile mam czasu na zgłoszenie szkody?", "expected": [["Przewodnik", 46], ["Informacje", 2]]},
+  {"question": "Czy ochrona od powodzi działa od razu po zawarciu umowy?", "expected": [["Przewodnik", 20], ["Przewodnik", 59], ["Informacje", 2]]},
+  {"question": "Czy dostanę odszkodowanie, gdy deszcz napada przez uchylone okno?", "expected": [["Przewodnik", 21], ["Informacje", 1]]},
+  {"question": "Woda z ziemi podsiąka mi do piwnicy. Czy to jest ubezpieczone?", "expected": [["Przewodnik", 21], ["Informacje", 1]]},
+  {"question": "Czy OC w życiu prywatnym działa na wakacjach w USA?", "expected": [["Przewodnik", 14], ["Informacje", 2]]},
+  {"question": "Czy ubezpieczenie pokryje szkodę wyrządzoną przez mojego psa?", "expected": [["Przewodnik", 31]]},
+  {"question": "Jakie zamki muszą być w drzwiach, żeby dostać pieniądze po włamaniu?", "expected": [["Przewodnik", 42]]},
+  {"question": "Skok napięcia spalił telewizor. Czy to jest objęte ochroną?", "expected": [["Przewodnik", 27]]},
+  {"question": "W jakim terminie mogę zrezygnować z umowy zawartej przez internet?", "expected": [["Przewodnik", 60], ["Informacje", 2]]},
+  {"question": "Wyjeżdżam na trzy miesiące i dom będzie stał pusty. Czy to wpływa na ochronę?", "expected": [["Przewodnik", 37]]}
+]
