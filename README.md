@@ -1,5 +1,7 @@
 # rag-owu
 
+[![testy](https://github.com/KwadratowyMelon/rag-owu/actions/workflows/tests.yml/badge.svg)](https://github.com/KwadratowyMelon/rag-owu/actions/workflows/tests.yml)
+
 Asystent RAG odpowiadający na pytania o ogólne warunki ubezpieczenia (OWU). Projekt własny, w trakcie. Działa: wczytywanie PDF, wyszukiwanie semantyczne w PostgreSQL (pgvector) i endpoint `/ask`, który odpowiada z podaniem źródeł albo odmawia.
 
 ## Uruchomienie (PowerShell)
@@ -13,7 +15,7 @@ python -m venv .venv
 .venv\Scripts\python -m uvicorn app.main:app --reload
 ```
 
-Sprawdzenie: http://127.0.0.1:8000/health. Testy: `.venv\Scripts\python -m pytest`.
+Sprawdzenie: http://127.0.0.1:8000/health. Testy: `.venv\Scripts\python -m pytest`. GitHub Actions uruchamia je przy każdym pushu na `master` i przy pull requestach, z tą samą bazą pgvector w kontenerze. Testy nie wołają modeli, więc CI nie potrzebuje kluczy API.
 
 ## Dane
 
