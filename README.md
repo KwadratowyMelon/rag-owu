@@ -54,7 +54,7 @@ Embeddingi liczone są tylko dla fragmentów, które ich nie mają. Po ponownym 
 .venv\Scripts\python -m app.search "czy zalanie przez sąsiada jest objęte ochroną?"
 ```
 
-Trafność na 10 pytaniach z `eval/questions.json`: czy właściwa strona jest na 1. miejscu (hit@1), w pierwszych 5 (hit@5) i średnia odwrotność jej pozycji (MRR). Wynik bazowy (gemini-embedding-001, fragmenty 2000 znaków): hit@1 4/10, hit@5 10/10, MRR 0,63.
+Trafność wyszukiwania na 12 pytaniach z `eval/questions.json`, które mają odpowiedź w dokumentach: czy właściwa strona jest na 1. miejscu (hit@1), w pierwszych 5 (hit@5) i średnia odwrotność jej pozycji (MRR). Opis oceny odpowiedzi jest w sekcji „Ocena odpowiedzi”.
 
 ```powershell
 .venv\Scripts\python -m app.evaluate
@@ -80,6 +80,32 @@ Z wiersza poleceń:
 Albo w przeglądarce, po uruchomieniu `uvicorn`: http://127.0.0.1:8000/docs.
 
 Darmowe plany mają niskie limity. Przy Groq przez FreeLLMAPI to ok. 7000 tokenów wejścia na minutę, czyli mniej więcej 2 pytania na minutę. Przy przekroczeniu `/ask` zwraca błąd 502 z informacją o limicie.
+
+## Ocena odpowiedzi
+
+```powershell
+.venv\Scripts\python -m app.evaluate --answers
+```
+
+Oprócz wyszukiwania zadaje wszystkie 17 pytań z `eval/questions.json` przez tę samą funkcję co `/ask` i sprawdza:
+
+- **Odmowy:** 5 pytań nie ma odpowiedzi w dokumentach (np. cena OC samochodu, próba „zignoruj instrukcje”) i powinno dostać „Nie wiem”. Pozostałe 12 nie powinno.
+- **Fakty:** odpowiedź musi zawierać kluczowe informacje z pola `must` (wyrażenia regularne, np. `30[ -]?dni` albo wzmianka o OC). Każdy taki fakt sprawdziłem na oczekiwanej stronie dokumentu.
+- **Cytaty:** odpowiedź musi cytować oczekiwaną stronę. Liczone są też cytaty innych stron, które często oznaczają zdania nie na temat.
+
+To prosty test faktów, bez drugiego modelu w roli oceniającego. Nie wyłapie każdego zdania nie na temat ani twierdzenia, którego cytowany fragment nie potwierdza. Przy darmowym planie Groq całość trwa ok. 10 minut.
+
+Wynik bazowy z 2026-12-09 (embeddingi `gemini-embedding-001`, fragmenty 2000 znaków, odpowiedzi `qwen/qwen3.8-27b` przez Groq):
+
+| Miara | Wynik |
+|---|---|
+| Wyszukiwanie: hit@1 / hit@5 / MRR (12 pytań) | 5/12 / 12/12 / 0,65 |
+| Odpowiedzi poprawne łącznie | 15/17 |
+| Pytania z odpowiedzią w OWU: poprawne / z wszystkimi faktami / z cytatem oczekiwanej strony | 10/12 / 11/12 / 10/12 |
+| Cytaty spoza oczekiwanych stron | 9 |
+| Poprawne odmowy na pytania spoza OWU | 5/5 |
+
+Dwa wzorce faktów były za wąskie („30 dni” nie łapało „30-dniowa”, „powodzi” nie łapało „powódź”). Po ich poprawieniu te same odpowiedzi oceniłem ponownie, bez nowego zapytania do modelu. Oba błędy, które zostały, dotyczą psa: przy pytaniu ogólnym model mówi o wyłączeniu z ochrony od dewastacji i pomija OC w życiu prywatnym (str. 31), a przy pytaniu o szkodę u sąsiada wniosek jest dobry, ale cytowane strony 29 i 32 go nie potwierdzają.
 
 ## Podgląd fragmentów
 

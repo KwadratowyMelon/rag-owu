@@ -1,7 +1,11 @@
+import json
+import re
+
 import pytest
 
+from app.answer import NO_ANSWER
 from app.embed import embed_missing
-from app.evaluate import first_hit
+from app.evaluate import QUESTIONS, check_answer, first_hit
 from app.search import search
 from tests.conftest import vector
 
@@ -30,3 +34,27 @@ def test_embed_missing_then_search(conn):
     results = search(conn, vector(0.2, 1), k=2)
     assert [content for _, _, content, _ in results] == ["zalanie", "pożar"]
     assert results[0][3] == pytest.approx(0.98, abs=0.01)
+
+
+def test_check_answer():
+    case = {"expected": [["Przewodnik", 46]], "must": ["7 dni", "zawiadom"]}
+    good = {"answer": "Trzeba zawiadomić w ciągu 7 dni [1].", "sources": [{"id": 1, "source": "Przewodnik.pdf", "page": 46}]}
+    assert check_answer(case, good) == {"ok": True, "refused": False, "missing": [], "cites_expected": True, "extra": []}
+
+    wrong_page = {"answer": "W ciągu 7 dni [2].", "sources": [{"id": 2, "source": "Przewodnik.pdf", "page": 51}]}
+    check = check_answer(case, wrong_page)
+    assert not check["ok"] and check["missing"] == ["zawiadom"] and check["extra"] == [51]
+
+    refusal = {"answer": NO_ANSWER, "sources": []}
+    assert check_answer(case, refusal)["refused"] and not check_answer(case, refusal)["ok"]
+    assert check_answer({"expected": []}, refusal) == {"ok": True, "refused": True}
+    assert check_answer({"expected": []}, good) == {"ok": False, "refused": False}
+
+
+def test_questions_file():
+    cases = json.loads(QUESTIONS.read_text(encoding="utf-8"))
+    for case in cases:
+        assert case["question"] and isinstance(case["expected"], list)
+        for pattern in case.get("must", []):
+            re.compile(pattern)
+    assert any(not case["expected"] for case in cases)  # są pytania, na które trzeba odmówić
