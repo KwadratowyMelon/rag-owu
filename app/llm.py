@@ -29,12 +29,15 @@ def api_key() -> str:
 
 def post(path: str, payload: dict, label: str) -> dict:
     for attempt in range(1, RETRIES + 1):
-        response = httpx.post(
-            setting("LLM_BASE_URL").rstrip("/") + path,
-            headers={"Authorization": f"Bearer {api_key()}"},
-            json=payload,
-            timeout=120,
-        )
+        try:
+            response = httpx.post(
+                setting("LLM_BASE_URL").rstrip("/") + path,
+                headers={"Authorization": f"Bearer {api_key()}"},
+                json=payload,
+                timeout=120,
+            )
+        except httpx.HTTPError as exc:  # np. przekroczony czas: błąd jednego pytania nie przerywa całej oceny
+            raise LLMError(f"{label}: {type(exc).__name__}") from None
         if response.status_code != 429 or attempt == RETRIES:
             break
         # Retry-After bywa zawyżony: FreeLLMAPI podaje najbliższy koniec blokady dowolnego modelu,
@@ -76,6 +79,6 @@ def complete(messages: list[dict], model_setting: str = "CHAT_MODEL", **extra) -
     return post("/chat/completions", payload, f"Czat ({model})")["choices"][0]["message"]
 
 
-def chat(system: str, user: str, model_setting: str = "CHAT_MODEL") -> str:
+def chat(system: str, user: str, model_setting: str = "CHAT_MODEL", **extra) -> str:
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-    return complete(messages, model_setting).get("content") or ""
+    return complete(messages, model_setting, **extra).get("content") or ""

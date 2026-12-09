@@ -96,14 +96,14 @@ def test_judge_parses_verdict():
     result = {"answer": "Tak [F1].", "sources": [{"id": 1, "source": "t.pdf", "page": 3, "content": "pożar objęty"}]}
     prompts = []
 
-    def fake_ask(system, user, model_setting):
+    def fake_ask(system, user, model_setting, max_tokens):
         prompts.append((user, model_setting))
         return 'Ocena:\n```json\n{"unsupported": ["Tak [F1]."], "answers_question": true}\n```'
 
     assert judge("czy pożar?", result, fake_ask) == {"unsupported": ["Tak [F1]."], "answers_question": True}
     assert "[F1] t.pdf, str. 3\npożar objęty" in prompts[0][0] and prompts[0][1] == "JUDGE_MODEL"
     with pytest.raises(LLMError):
-        judge("czy pożar?", result, lambda system, user, model_setting: "nie wiem")
+        judge("czy pożar?", result, lambda system, user, model_setting, max_tokens: "nie wiem")
 
 
 def test_judge_verdict_is_saved(tmp_path, monkeypatch):
@@ -128,3 +128,9 @@ def test_judge_verdict_is_saved(tmp_path, monkeypatch):
     assert judged == ["q"]  # odmowy sędzia nie ocenia
     saved = json.loads((tmp_path / "answers.json").read_text(encoding="utf-8"))
     assert saved["answers"]["q"]["judge"]["unsupported"] == []
+
+
+def test_check_answer_accepts_typographic_hyphen():
+    case = {"expected": [["Przewodnik", 56]], "must": ["7-dniow"]}
+    result = {"answer": "Dostaniesz 7‑dniowy termin [F1].", "sources": [{"id": 1, "source": "Przewodnik.pdf", "page": 56}]}
+    assert check_answer(case, result)["ok"]

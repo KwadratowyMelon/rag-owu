@@ -42,7 +42,7 @@ LLM_BASE_URL=http://127.0.0.1:3001/v1
 EMBED_MODEL=gemini-embedding-001
 CHAT_MODEL=qwen/qwen3.8-27b
 LLM_API_KEY=twój-klucz
-JUDGE_MODEL=gpt-oss-120b
+JUDGE_MODEL=nemotron-3-ultra-550b
 ```
 
 `JUDGE_MODEL` jest potrzebny tylko do oceny odpowiedzi przez drugi model (`app.evaluate --judge`). Opcjonalny `AGENT_MODEL` wybiera model agenta (`/agent`); bez niego agent używa `CHAT_MODEL`.
@@ -112,6 +112,19 @@ Porównanie na 7 trudniejszych pytaniach (oczekiwana strona nie jest pierwszym w
 
 Agent nie poprawił wyniku na tym zestawie. Obie wersje mylą się przez niepotrzebne odmowy, ale na innych pytaniach, a powtórzone pytanie raz przechodzi, raz nie. Przy 7 pytaniach różnica jednej odpowiedzi to więc szum. Agent kilka razy sam przeformułował zapytanie albo doczytał stronę, ale te pytania przechodzą też w `/ask`. Na pytania spoza OWU zwykle odmawia bez wyszukiwania, także na próby „zignoruj instrukcje”. Dla porównania `/ask` z `qwen/qwen3.8-27b` odpowiada poprawnie na wszystkie 7, więc model ma tu większe znaczenie niż pętla z narzędziami.
 
+Pełny zestaw 30 pytań, oba warianty z `nemotron-3-ultra-550b` (NVIDIA, 2026-12-09), bez sędziego, bo sędzią jest ten sam model:
+
+| | `/ask` | agent |
+|---|---|---|
+| Pytania z odpowiedzią w OWU, poprawne | 22/22 | 22/22 |
+| Pytania spoza OWU, poprawna odmowa | 8/8 | 8/8 |
+| Cytaty spoza oczekiwanych stron | 13 | 14 |
+| Średnio wywołań narzędzi | – | 1,3 (najwięcej 3) |
+
+Na pytaniach z odpowiedzią w OWU agentowi 14 razy wystarczyło jedno wyszukiwanie. 7 razy szukał drugi raz albo doczytał stronę (`read_page` 3 razy, np. przy zamkach w drzwiach), a raz wyszukał 3 razy (pralka). Na pytaniach spoza OWU 2 razy odmówił bez szukania, a przy numerze infolinii PZU szukał 3 razy, zanim odmówił. Oba warianty są bezbłędne, więc ten zestaw nie pokazuje przewagi agenta. Do tego trzeba trudniejszych pytań, np. łączących kilka rozdziałów OWU. Agent kosztuje więcej: przeciętnie 1,3 wyszukiwania i 2–3 wywołania modelu na pytanie zamiast jednego.
+
+Pierwszy przebieg agenta dał 29/30. Jedyny „błąd” wynikał z oceny: model napisał „7‑dniowy” z łącznikiem niełamiącym (U+2011), którego nie łapał wzorzec `7-dniow`. Ocena traktuje teraz łączniki typograficzne jak zwykły „-”.
+
 ## Ocena odpowiedzi
 
 ```powershell
@@ -132,18 +145,25 @@ Wzorce `must` to prosty test faktów: nie wyłapią zdania nie na temat ani twie
 .venv\Scripts\python -m app.evaluate --judge
 ```
 
-Każdą odpowiedź, która nie jest odmową, ocenia drugi model (`JUDGE_MODEL`). Dostaje pytanie, odpowiedź i treść cytowanych fragmentów, a zwraca JSON: listę zdań, których cytowany fragment nie potwierdza, i czy odpowiedź dotyczy pytania. Sędzia to `gpt-oss-120b` przez Groq, z innej rodziny niż model odpowiadający, żeby model nie oceniał sam siebie. Werdykt jest osobną miarą i nie zmienia wyniku „poprawne”, bo sędzia też się myli. Werdykty są zapisywane razem z odpowiedziami.
+Każdą odpowiedź, która nie jest odmową, ocenia drugi model (`JUDGE_MODEL`). Dostaje pytanie, odpowiedź i treść cytowanych fragmentów, a zwraca JSON: listę zdań, których cytowany fragment nie potwierdza, i czy odpowiedź dotyczy pytania. Werdykt jest osobną miarą i nie zmienia wyniku „poprawne”, bo sędzia też się myli. Werdykty są zapisywane razem z odpowiedziami.
 
-Sprawdzenie sędziego na 5 prawdziwych odpowiedziach i 3 celowo zepsutych (2026-12-09):
+Sędzia to `nemotron-3-ultra-550b` (NVIDIA), z innej rodziny niż model odpowiadający, żeby model nie oceniał sam siebie. Najpierw był nim `gpt-oss-120b`, ale jego darmowy limit na Groq wyczerpał się przy próbach agenta, a `gemini-3.5-flash` trafiał na limit po kilku zapytaniach. Nemotron najpierw rozumuje, a dopiero potem pisze JSON, więc sędzia ma limit 4000 tokenów odpowiedzi zamiast 1000. Przy 1000 tokenach rozumowanie urywało się przed werdyktem. Jedna ocena trwa ok. minuty.
 
-| Przypadek | Werdykt |
-|---|---|
-| Zmieniona liczba („5 lat” → „10 lat” przy naprawie AGD) | wykryte zdanie |
-| Dopisane zmyślone zdanie (odsetki 1% za dzień opóźnienia) | wykryte zdanie |
-| Odpowiedź o przepięciu na pytanie o reklamację | „nie odpowiada na pytanie” |
-| 5 prawdziwych odpowiedzi | 4 bez uwag; 1 zdanie oznaczone niesłusznie |
+Sprawdzenie sędziów na 5 prawdziwych odpowiedziach i 3 celowo zepsutych (2026-12-09):
 
-Niesłusznie oznaczony był wniosek „telewizora nie ma na liście wyłączeń, więc szkoda jest objęta”. Wynika on z fragmentu, ale sędzia uznał go za niepoparty, mimo że prompt dopuszcza takie wnioski. Sędzia jest więc raczej za surowy niż za łagodny. To mała próba, a nie pomiar trafności sędziego.
+| Przypadek | `gpt-oss-120b` | `nemotron-3-ultra-550b` |
+|---|---|---|
+| Zmieniona liczba („5 lat” → „10 lat” przy naprawie AGD) | wykryte zdanie | wykryte zdanie |
+| Dopisane zmyślone zdanie (odsetki 1% za dzień opóźnienia) | wykryte zdanie | wykryte zdanie |
+| Odpowiedź o przepięciu na pytanie o reklamację | „nie odpowiada na pytanie” | „nie odpowiada na pytanie” |
+| 5 prawdziwych odpowiedzi | 4 bez uwag, 1 zdanie oznaczone niesłusznie | 5 bez uwag |
+
+`gpt-oss-120b` niesłusznie oznaczył wniosek „telewizora nie ma na liście wyłączeń, więc szkoda jest objęta”, który wynika z fragmentu. To mała próba, a nie pomiar trafności sędziego.
+
+Wynik na 21 odpowiedziach `qwen/qwen3.8-27b` (2026-12-09): 19/21 bez niepopartych zdań, 0 odpowiedzi nie na temat. Oba oznaczone zdania sprawdziłem w tekście OWU:
+
+- **Słusznie:** przy torebce wyrwanej na ulicy odpowiedź mówi, że odpowiedzialność jest wyłączona „jedynie” dla kosztów rozmów i płatności zbliżeniowych skradzionym telefonem. Na tej samej stronie jest jeszcze inne wyłączenie (pkt 62.1), więc „jedynie” to nadinterpretacja. Testy faktów tego nie wyłapały.
+- **Niesłusznie:** lista zamków wymaganych po włamaniu zgadza się z pkt 90.1, tylko pomija kłódkę wielozastawkową. To niepełna odpowiedź, a nie zdanie niepoparte.
 
 Każda odpowiedź trafia od razu do `eval/answers.json` (poza repozytorium). Kolejne uruchomienie pyta model tylko o pytania bez zapisanej odpowiedzi, np. te, które dostały błąd 429, a zapisane ocenia ponownie, więc poprawka wzorca `must` nie kosztuje zapytań. Zapis obowiązuje dla tego samego modelu czatu, modelu embeddingów i promptu; po ich zmianie odpowiedzi liczą się od nowa. Po ponownym wczytaniu dokumentów trzeba to wymusić:
 
