@@ -40,15 +40,24 @@ def answer(
         f"[F{number}] {source}, str. {page}\n{content}"
         for number, (source, page, content, _) in enumerate(results, start=1)
     )
-    reply = ask(SYSTEM, f"Fragmenty:\n\n{fragments}\n\nPytanie: {question}").strip()
+    reply = ask(SYSTEM, f"Fragmenty:\n\n{fragments}\n\nPytanie: {question}")
+    return finish(reply, results)
 
+
+def finish(reply: str, fragments: list[tuple]) -> dict:
+    """Odpowiedź z cytowanymi fragmentami; fragments[n - 1] = (source, page, content, ...) dla [Fn]."""
+    # gpt-oss pisze cytaty jako 【F2】 albo [​F2] i wstawia wąskie spacje (7 dni):
+    # bez ujednolicenia poprawna odpowiedź bez rozpoznanego cytatu zamieniała się w odmowę
+    reply = re.sub("[​-‍⁠﻿]", "", reply).replace("【", "[").replace("】", "]")
+    reply = re.sub(r"[^\S\n]", " ", reply).strip()
     # "F" odróżnia fragment od numeru punktu OWU: bez niego model zacytował [67] zamiast [1]
-    cited = sorted({int(n) for n in re.findall(r"\[F(\d+)\]", reply) if 1 <= int(n) <= len(results)})
+    cited = sorted({int(n) for n in re.findall(r"\[F(\d+)\]", reply) if 1 <= int(n) <= len(fragments)})
     # bez cytatu nie da się pokazać źródła, więc taka odpowiedź też jest odmową
     if REFUSAL_MARK in reply or not cited:
         return {"answer": NO_ANSWER, "sources": []}
     sources = [
-        {"id": n, "source": results[n - 1][0], "page": results[n - 1][1], "content": results[n - 1][2]} for n in cited
+        {"id": n, "source": fragments[n - 1][0], "page": fragments[n - 1][1], "content": fragments[n - 1][2]}
+        for n in cited
     ]
     return {"answer": reply, "sources": sources}
 

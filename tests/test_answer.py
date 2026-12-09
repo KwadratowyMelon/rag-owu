@@ -51,3 +51,13 @@ def test_ask_validates_question():
     client = TestClient(app)
     assert client.post("/ask", json={"question": "x"}).status_code == 422
     assert client.post("/ask", json={"question": "x" * 501}).status_code == 422
+    assert client.post("/agent", json={"question": "x"}).status_code == 422
+
+
+def test_finish_normalizes_gpt_oss_citations():
+    from app.answer import finish
+
+    fragments = [("t.pdf", 1, "a"), ("t.pdf", 2, "b")]
+    result = finish("Termin to 7 dni [​F1]. Druga rzecz【F2】.", fragments)
+    assert result["answer"] == "Termin to 7 dni [F1]. Druga rzecz[F2]."
+    assert [s["id"] for s in result["sources"]] == [1, 2]

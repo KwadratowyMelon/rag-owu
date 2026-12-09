@@ -1,0 +1,90 @@
+import json
+
+from app import agent
+from app.answer import NO_ANSWER
+from tests.conftest import vector
+
+
+def call(call_id, name, **args):
+    return {"id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+
+
+def add_pages(conn):
+    pages = {31: ("• 70.7. posiadania zwierząt domowych", vector(1, 0)), 30: ("70. Obejmujemy ochroną szkody:", vector(0, 1))}
+    for page, (content, embedding) in pages.items():
+        conn.execute(
+            "INSERT INTO chunks (source, page, chunk_index, content, embedding) VALUES ('t.pdf', %s, 0, %s, %s::vector)",
+            (page, content, str(embedding)),
+        )
+
+
+def fake_embed(texts):
+    return [vector(1, 0) for _ in texts], 0
+
+
+def test_agent_searches_reads_page_and_cites(conn):
+    add_pages(conn)
+    replies = [
+        {"tool_calls": [call("c1", "search_owu", query="pies")]},
+        {"tool_calls": [call("c2", "read_page", source="t.pdf", page=30), call("c3", "read_page", source="x.pdf", page=1)]},
+        {"content": "Szkody wyrządzone przez psa są objęte [F1][F2]."},
+    ]
+    seen = []
+
+    def fake_ask(messages, model_setting, tools, tool_choice):
+        seen.append(([dict(m) for m in messages], tool_choice))
+        return replies[len(seen) - 1]
+
+    result = agent.run(conn, "czy pies?", fake_embed, fake_ask)
+
+    assert result["answer"] == "Szkody wyrządzone przez psa są objęte [F1][F2]."
+    assert [(s["id"], s["page"]) for s in result["sources"]] == [(1, 31), (2, 30)]
+    assert [step["tool"] for step in result["steps"]] == ["search_owu", "read_page", "read_page"]
+    tool_outputs = [m["content"] for m in seen[-1][0] if m["role"] == "tool"]
+    assert tool_outputs[0].startswith("[F1] t.pdf, str. 31")
+    assert tool_outputs[1].startswith("[F2] t.pdf, str. 30")  # ta sama strona co w wyszukiwaniu: to samo oznaczenie
+    assert tool_outputs[2].startswith("Brak strony 1 w pliku x.pdf")  # błąd wraca do modelu, nie przerywa
+    assert all(choice == "auto" for _, choice in seen)
+
+
+def test_agent_must_answer_after_max_rounds(conn):
+    add_pages(conn)
+    choices = []
+
+    def fake_ask(messages, model_setting, tools, tool_choice):
+        choices.append(tool_choice)
+        if tool_choice == "none":
+            return {"content": "Odpowiedź [F1]."}
+        return {"tool_calls": [call(f"c{len(choices)}", "search_owu", query="pies")]}
+
+    result = agent.run(conn, "czy pies?", fake_embed, fake_ask)
+
+    assert choices == ["auto"] * agent.MAX_ROUNDS + ["none"]
+    assert len(result["steps"]) == agent.MAX_ROUNDS
+    assert result["sources"][0]["page"] == 31
+
+
+def test_agent_refuses_without_citation(conn):
+    add_pages(conn)
+    result = agent.run(conn, "stolica Australii?", fake_embed, lambda messages, model_setting, tools, tool_choice: {"content": "Canberra."})
+    assert result == {"answer": NO_ANSWER, "sources": [], "steps": []}
+
+
+def test_agent_skips_tool_output_over_budget(conn, monkeypatch):
+    add_pages(conn)
+    monkeypatch.setattr(agent, "MAX_TOOL_CHARS", 100)
+    replies = [
+        {"tool_calls": [call("c1", "read_page", source="t.pdf", page=31), call("c2", "read_page", source="t.pdf", page=30)]},
+        {"content": "Odpowiedź [F1][F2]."},
+    ]
+    seen = []
+
+    def fake_ask(messages, model_setting, tools, tool_choice):
+        seen.append([dict(m) for m in messages])
+        return replies[len(seen) - 1]
+
+    result = agent.run(conn, "czy pies?", fake_embed, fake_ask)
+
+    outputs = [m["content"] for m in seen[-1] if m["role"] == "tool"]
+    assert outputs[0].startswith("[F1] t.pdf, str. 31") and outputs[1] == agent.OVER_BUDGET
+    assert [s["id"] for s in result["sources"]] == [1]  # [F2] nie istnieje, bo model go nie dostał

@@ -4,3 +4,4 @@ __pycache__/
 .env
 data/*.pdf
 eval/answers.json
+eval/answers-agent.json

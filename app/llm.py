@@ -66,11 +66,16 @@ def embed_texts(texts: list[str]) -> tuple[list[list[float]], int]:
     return vectors, usage.get("total_tokens") or usage.get("prompt_tokens") or 0
 
 
-def chat(system: str, user: str, model_setting: str = "CHAT_MODEL") -> str:
-    """model_setting: nazwa ustawienia z modelem, np. JUDGE_MODEL dla oceny odpowiedzi."""
+def complete(messages: list[dict], model_setting: str = "CHAT_MODEL", **extra) -> dict:
+    """Wiadomość asystenta z /chat/completions. model_setting: nazwa ustawienia z modelem,
+    np. JUDGE_MODEL; extra: dodatkowe pola zapytania, np. tools dla agenta."""
     model = setting(model_setting)
     if not model:
         raise LLMError(f"Brak {model_setting} (plik .env lub zmienna środowiskowa)")
+    payload = {"model": model, "temperature": 0, "max_tokens": MAX_ANSWER_TOKENS, "messages": messages, **extra}
+    return post("/chat/completions", payload, f"Czat ({model})")["choices"][0]["message"]
+
+
+def chat(system: str, user: str, model_setting: str = "CHAT_MODEL") -> str:
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-    body = post("/chat/completions", {"model": model, "temperature": 0, "max_tokens": MAX_ANSWER_TOKENS, "messages": messages}, f"Czat ({model})")
-    return body["choices"][0]["message"].get("content") or ""
+    return complete(messages, model_setting).get("content") or ""

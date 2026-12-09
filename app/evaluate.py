@@ -4,8 +4,9 @@ python -m app.evaluate            wyszukiwanie: czy oczekiwana strona jest w top
 python -m app.evaluate --answers  także odpowiedzi z /ask (wolno: limity darmowego planu)
 python -m app.evaluate --answers --fresh  odpowiedzi od nowa, bez eval/answers.json
 python -m app.evaluate --judge    odpowiedzi i ocena drugiego modelu (JUDGE_MODEL w .env)
+python -m app.evaluate --answers --agent  odpowiedzi agenta z narzędziami (app.agent) zamiast /ask
 
-Odpowiedzi trafiają do eval/answers.json zaraz po otrzymaniu. Kolejne --answers pyta model
+Odpowiedzi trafiają do eval/answers.json (agenta: eval/answers-agent.json) zaraz po otrzymaniu. Kolejne --answers pyta model
 tylko o brakujące, a zapisane ocenia ponownie, np. po poprawieniu wzorców "must".
 Werdykty sędziego też są zapisywane, dla danego JUDGE_MODEL i promptu sędziego.
 
@@ -19,9 +20,11 @@ import hashlib
 import json
 import re
 import sys
+from pathlib import Path
 
 import psycopg
 
+from app import agent
 from app.answer import NO_ANSWER, SYSTEM, answer
 from app.config import DATABASE_URL, ROOT, setting
 from app.llm import LLMError, chat, embed_texts
@@ -99,33 +102,40 @@ def judge(question: str, result: dict, ask=chat) -> dict:
         raise LLMError("Sędzia: odpowiedź nie jest oczekiwanym JSON-em") from exc
 
 
-def load_answers(config: dict) -> dict:
+def load_answers(path: Path, config: dict) -> dict:
     """Zapisane odpowiedzi {pytanie: wynik}, jeśli powstały przy tej samej konfiguracji."""
-    if not ANSWERS.is_file():
+    if not path.is_file():
         return {}
-    saved = json.loads(ANSWERS.read_text(encoding="utf-8"))
+    saved = json.loads(path.read_text(encoding="utf-8"))
     if saved.get("config") != config:
-        print(f"{ANSWERS.name}: inny model albo prompt, odpowiedzi liczę od nowa")
+        print(f"{path.name}: inny model albo prompt, odpowiedzi liczę od nowa")
         return {}
     return saved["answers"]
 
 
-def evaluate_answers(conn: psycopg.Connection, cases: list[dict], fresh: bool = False, use_judge: bool = False) -> None:
+def evaluate_answers(
+    conn: psycopg.Connection, cases: list[dict], fresh: bool = False, use_judge: bool = False, use_agent: bool = False
+) -> None:
     # ponytail: zmiana danych (ponowny app.ingest) nie unieważnia zapisu, wtedy trzeba --fresh
-    config = {"chat_model": setting("CHAT_MODEL"), "embed_model": setting("EMBED_MODEL"), "prompt": short_hash(SYSTEM)}
+    if use_agent:
+        respond, path, prompt = agent.run, ANSWERS.with_name("answers-agent.json"), agent.SYSTEM
+        chat_model = setting("AGENT_MODEL") or setting("CHAT_MODEL")
+    else:
+        respond, path, prompt, chat_model = answer, ANSWERS, SYSTEM, setting("CHAT_MODEL")
+    config = {"chat_model": chat_model, "embed_model": setting("EMBED_MODEL"), "prompt": short_hash(prompt)}
     judge_config = {"model": setting("JUDGE_MODEL"), "prompt": short_hash(JUDGE)}
-    saved = {} if fresh else load_answers(config)
+    saved = {} if fresh else load_answers(path, config)
     reused = sum(case["question"] in saved for case in cases)
 
     def save() -> None:  # zapis od razu: przerwany przebieg nie traci odpowiedzi ani werdyktów
-        ANSWERS.write_text(json.dumps({"config": config, "answers": saved}, ensure_ascii=False, indent=1), encoding="utf-8")
+        path.write_text(json.dumps({"config": config, "answers": saved}, ensure_ascii=False, indent=1), encoding="utf-8")
 
     checks = []
     for case in cases:
         result = saved.get(case["question"])
         if result is None:
             try:
-                result = answer(conn, case["question"])
+                result = respond(conn, case["question"])
             except LLMError as exc:  # limit darmowego planu nie przerywa całej oceny
                 print(f"\nBŁĄD | {case['question']}\n       {exc}")
                 checks.append((case, None))
@@ -135,6 +145,8 @@ def evaluate_answers(conn: psycopg.Connection, cases: list[dict], fresh: bool = 
         check = check_answer(case, result)
         checks.append((case, check))
         details = []
+        if "steps" in result:
+            details.append("narzędzia: " + (", ".join(f"{s['tool']}({json.dumps(s['args'], ensure_ascii=False)})" for s in result["steps"]) or "-"))
         if case["expected"]:
             details.append("cytowane strony: " + (", ".join(str(s["page"]) for s in result["sources"]) or "-"))
             if check["missing"]:
@@ -175,6 +187,9 @@ def evaluate_answers(conn: psycopg.Connection, cases: list[dict], fresh: bool = 
         f", błędne oznaczenia cytatów: {sum(len(c['bad']) for c in inside)}"
         f"\n  pytania spoza OWU, poprawna odmowa: {sum(c['refused'] for c in outside)}/{len(outside)}"
     )
+    if use_agent:
+        steps = [len(saved[case["question"]]["steps"]) for case, _ in answered]
+        print(f"  agent: średnio {sum(steps) / max(len(steps), 1):.1f} wywołań narzędzi na pytanie, najwięcej {max(steps, default=0)}")
     if use_judge:
         verdicts = [c["judge"] for _, c in answered if "judge" in c]
         print(
@@ -191,7 +206,9 @@ def main() -> None:
     with psycopg.connect(DATABASE_URL) as conn:
         evaluate_search(conn, [case for case in cases if case["expected"]])
         if "--answers" in args or "--judge" in args:
-            evaluate_answers(conn, cases, fresh="--fresh" in args, use_judge="--judge" in args)
+            evaluate_answers(
+                conn, cases, fresh="--fresh" in args, use_judge="--judge" in args, use_agent="--agent" in args
+            )
 
 
 if __name__ == "__main__":

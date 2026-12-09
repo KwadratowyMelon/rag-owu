@@ -2,7 +2,7 @@
 
 [![testy](https://github.com/KwadratowyMelon/rag-owu/actions/workflows/tests.yml/badge.svg)](https://github.com/KwadratowyMelon/rag-owu/actions/workflows/tests.yml)
 
-Asystent RAG odpowiadający na pytania o ogólne warunki ubezpieczenia (OWU). Projekt własny, w trakcie. Działa: wczytywanie PDF, wyszukiwanie semantyczne w PostgreSQL (pgvector) i endpoint `/ask`, który odpowiada z podaniem źródeł albo odmawia.
+Asystent RAG odpowiadający na pytania o ogólne warunki ubezpieczenia (OWU). Projekt własny, w trakcie. Działa: wczytywanie PDF, wyszukiwanie semantyczne w PostgreSQL (pgvector) endpoint `/ask`, który odpowiada z podaniem źródeł albo odmawia, oraz agent `/agent`, który sam wywołuje wyszukiwanie i czytanie stron.
 
 ## Uruchomienie (PowerShell)
 
@@ -45,7 +45,7 @@ LLM_API_KEY=twój-klucz
 JUDGE_MODEL=gpt-oss-120b
 ```
 
-`JUDGE_MODEL` jest potrzebny tylko do oceny odpowiedzi przez drugi model (`app.evaluate --judge`).
+`JUDGE_MODEL` jest potrzebny tylko do oceny odpowiedzi przez drugi model (`app.evaluate --judge`). Opcjonalny `AGENT_MODEL` wybiera model agenta (`/agent`); bez niego agent używa `CHAT_MODEL`.
 
 Treść fragmentów i pytań trafia do wybranego dostawcy, więc w `data/` trzymaj tylko dokumenty bez danych osobowych. Darmowe plany mogą wykorzystywać przesłane dane do ulepszania usług.
 
@@ -86,6 +86,32 @@ Albo w przeglądarce, po uruchomieniu `uvicorn`: http://127.0.0.1:8000/docs.
 
 Darmowe plany mają niskie limity. Przy Groq przez FreeLLMAPI to ok. 7000 tokenów wejścia na minutę, czyli mniej więcej 2 pytania na minutę. Przy przekroczeniu `/ask` zwraca błąd 502 z informacją o limicie.
 
+## Agent z narzędziami
+
+`POST /agent` (i `python -m app.agent "pytanie"`) odpowiada w tym samym formacie co `/ask`, ale model sam decyduje, czego szukać. Ma dwa narzędzia (function calling w API zgodnym z OpenAI):
+
+- `search_owu(query)`: to samo wyszukiwanie co `/ask`, 5 fragmentów. Model może szukać kilka razy, np. osobno dla każdej części pytania albo innymi słowami.
+- `read_page(source, page)`: cała strona dokumentu. Przydaje się, gdy fragment zaczyna się w środku wyliczenia, np. punkt „70.7. posiadania zwierząt domowych” bez nagłówka z poprzedniej strony.
+
+Każdy wynik narzędzia dostaje oznaczenie `[Fn]`, ciągłe w całej rozmowie, więc cytaty, odmowy i `sources` działają jak w `/ask`. Wynik ma dodatkowo `"steps"`: listę wywołanych narzędzi z argumentami. Pętla ma najwyżej 4 rundy narzędzi; potem model musi odpowiedzieć z tym, co zebrał. Błędne argumenty, np. nieistniejąca strona, wracają do modelu jako wynik narzędzia, a nie przerywają odpowiedzi.
+
+Model ustawia `AGENT_MODEL` (bez niego `CHAT_MODEL`); musi obsługiwać wywoływanie narzędzi. Agent zużywa kilka razy więcej tokenów niż `/ask`, bo każda runda wysyła całą dotychczasową rozmowę.
+
+Pierwsze próby z `gpt-oss-120b` pokazały dwa problemy, oba poprawione:
+
+- **Format cytatów:** model pisał cytaty jako `【F2】` albo `[F2]` z niewidoczną spacją w środku, więc poprawna odpowiedź bez rozpoznanego cytatu stawała się odmową (1/7 na trudnych pytaniach). Odpowiedź jest teraz ujednolicana przed odczytem cytatów, wspólnie dla `/ask` i agenta.
+- **Długość kontekstu:** po trzech wyszukiwaniach zapytanie przekraczało limit darmowego Groq (HTTP 413). Wyniki narzędzi mają teraz łączny limit 18 000 znaków. Wynik ponad limit nie trafia do modelu, a model dostaje informację, żeby odpowiedział z tym, co ma.
+
+Porównanie na 7 trudniejszych pytaniach (oczekiwana strona nie jest pierwszym wynikiem wyszukiwania) i 8 pytaniach spoza OWU, oba warianty z `gpt-oss-120b` (2026-12-09):
+
+| | `/ask` | agent |
+|---|---|---|
+| Trudne pytania, poprawne | 5/7 | 5/7 |
+| Pytania spoza OWU, poprawna odmowa | nie uruchamiane | 8/8 |
+| Średnio wywołań narzędzi | – | 0,9 |
+
+Agent nie poprawił wyniku na tym zestawie. Obie wersje mylą się przez niepotrzebne odmowy, ale na innych pytaniach, a powtórzone pytanie raz przechodzi, raz nie. Przy 7 pytaniach różnica jednej odpowiedzi to więc szum. Agent kilka razy sam przeformułował zapytanie albo doczytał stronę, ale te pytania przechodzą też w `/ask`. Na pytania spoza OWU zwykle odmawia bez wyszukiwania, także na próby „zignoruj instrukcje”. Dla porównania `/ask` z `qwen/qwen3.8-27b` odpowiada poprawnie na wszystkie 7, więc model ma tu większe znaczenie niż pętla z narzędziami.
+
 ## Ocena odpowiedzi
 
 ```powershell
@@ -124,6 +150,8 @@ Każda odpowiedź trafia od razu do `eval/answers.json` (poza repozytorium). Kol
 ```powershell
 .venv\Scripts\python -m app.evaluate --answers --fresh
 ```
+
+Z `--agent` te same pytania dostaje agent zamiast `/ask` (zapis w `eval/answers-agent.json`). Przy każdej odpowiedzi widać wywołane narzędzia, a podsumowanie podaje średnią liczbę wywołań. Działa też z `--judge`.
 
 Wyniki na pierwszych 17 pytaniach z 2026-12-09 (embeddingi `gemini-embedding-001`, fragmenty 2000 znaków, odpowiedzi `qwen/qwen3.8-27b` przez Groq):
 
