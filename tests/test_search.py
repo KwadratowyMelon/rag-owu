@@ -63,3 +63,27 @@ def test_questions_file():
         for pattern in case.get("must", []):
             re.compile(pattern)
     assert any(not case["expected"] for case in cases)  # są pytania, na które trzeba odmówić
+
+
+def test_evaluate_answers_asks_only_missing(tmp_path, monkeypatch):
+    from app import evaluate
+    from app.llm import LLMError
+
+    monkeypatch.setattr(evaluate, "ANSWERS", tmp_path / "answers.json")
+    cases = [{"question": "a", "expected": []}, {"question": "b", "expected": []}]
+    asked = []
+
+    def fake_answer(conn, question):
+        asked.append(question)
+        if question == "b" and asked.count("b") == 1:
+            raise LLMError("limit")  # pierwszy przebieg: "b" dostaje błąd API
+        return {"answer": NO_ANSWER, "sources": []}
+
+    monkeypatch.setattr(evaluate, "answer", fake_answer)
+    evaluate.evaluate_answers(None, cases)
+    evaluate.evaluate_answers(None, cases)  # "a" z zapisu, pytamy tylko o "b"
+    evaluate.evaluate_answers(None, cases)  # wszystko z zapisu
+    assert asked == ["a", "b", "b"]
+
+    evaluate.evaluate_answers(None, cases, fresh=True)
+    assert asked == ["a", "b", "b", "a", "b"]

@@ -97,6 +97,12 @@ Oprócz wyszukiwania zadaje wszystkie 30 pytań z `eval/questions.json` przez t�
 
 To prosty test faktów, bez drugiego modelu w roli oceniającego. Nie wyłapie każdego zdania nie na temat ani twierdzenia, którego cytowany fragment nie potwierdza. Przy darmowym planie Groq całość trwa ok. 15–20 minut i zużywa dużą część dziennego limitu tokenów.
 
+Każda odpowiedź trafia od razu do `eval/answers.json` (poza repozytorium). Kolejne uruchomienie pyta model tylko o pytania bez zapisanej odpowiedzi, np. te, które dostały błąd 429, a zapisane ocenia ponownie, więc poprawka wzorca `must` nie kosztuje zapytań. Zapis obowiązuje dla tego samego modelu czatu, modelu embeddingów i promptu; po ich zmianie odpowiedzi liczą się od nowa. Po ponownym wczytaniu dokumentów trzeba to wymusić:
+
+```powershell
+.venv\Scripts\python -m app.evaluate --answers --fresh
+```
+
 Wyniki na pierwszych 17 pytaniach z 2026-12-09 (embeddingi `gemini-embedding-001`, fragmenty 2000 znaków, odpowiedzi `qwen/qwen3.8-27b` przez Groq):
 
 | Miara | Wynik bazowy | Z tytułem sekcji | Cytaty `[Fn]` |

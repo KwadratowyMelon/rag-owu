@@ -2,6 +2,10 @@
 
 python -m app.evaluate            wyszukiwanie: czy oczekiwana strona jest w top 5 (szybko)
 python -m app.evaluate --answers  także odpowiedzi z /ask (wolno: limity darmowego planu)
+python -m app.evaluate --answers --fresh  odpowiedzi od nowa, bez eval/answers.json
+
+Odpowiedzi trafiają do eval/answers.json zaraz po otrzymaniu. Kolejne --answers pyta model
+tylko o brakujące, a zapisane ocenia ponownie, np. po poprawieniu wzorców "must".
 
 Pytanie z pustym "expected" nie ma odpowiedzi w dokumentach i powinno dostać odmowę.
 "must" to wyrażenia regularne (bez rozróżniania wielkości liter), które musi zawierać
@@ -9,18 +13,20 @@ dobra odpowiedź. To prosty test faktów, nie ocena całej odpowiedzi: nie wyła
 nie na temat ani twierdzeń, których cytowany fragment nie potwierdza.
 """
 
+import hashlib
 import json
 import re
 import sys
 
 import psycopg
 
-from app.answer import NO_ANSWER, answer
-from app.config import DATABASE_URL, ROOT
+from app.answer import NO_ANSWER, SYSTEM, answer
+from app.config import DATABASE_URL, ROOT, setting
 from app.llm import LLMError, embed_texts
 from app.search import TOP_K, search
 
 QUESTIONS = ROOT / "eval" / "questions.json"
+ANSWERS = ROOT / "eval" / "answers.json"
 
 
 def first_hit(results: list[tuple], expected: list[list]) -> int | None:
@@ -70,15 +76,40 @@ def evaluate_search(conn: psycopg.Connection, cases: list[dict]) -> None:
     print(f"\nhit@1: {found.count(1)}/{len(cases)}, hit@{TOP_K}: {len(found)}/{len(cases)}, MRR: {mrr:.2f}, tokeny pytań: {tokens}")
 
 
-def evaluate_answers(conn: psycopg.Connection, cases: list[dict]) -> None:
+def load_answers(config: dict) -> dict:
+    """Zapisane odpowiedzi {pytanie: wynik}, jeśli powstały przy tej samej konfiguracji."""
+    if not ANSWERS.is_file():
+        return {}
+    saved = json.loads(ANSWERS.read_text(encoding="utf-8"))
+    if saved.get("config") != config:
+        print(f"{ANSWERS.name}: inny model albo prompt, odpowiedzi liczę od nowa")
+        return {}
+    return saved["answers"]
+
+
+def evaluate_answers(conn: psycopg.Connection, cases: list[dict], fresh: bool = False) -> None:
+    # ponytail: zmiana danych (ponowny app.ingest) nie unieważnia zapisu, wtedy trzeba --fresh
+    config = {
+        "chat_model": setting("CHAT_MODEL"),
+        "embed_model": setting("EMBED_MODEL"),
+        "prompt": hashlib.sha256(SYSTEM.encode()).hexdigest()[:12],
+    }
+    saved = {} if fresh else load_answers(config)
+    reused = sum(case["question"] in saved for case in cases)
     checks = []
     for case in cases:
-        try:
-            result = answer(conn, case["question"])
-        except LLMError as exc:  # limit darmowego planu nie przerywa całej oceny
-            print(f"\nBŁĄD | {case['question']}\n       {exc}")
-            checks.append((case, None))
-            continue
+        result = saved.get(case["question"])
+        if result is None:
+            try:
+                result = answer(conn, case["question"])
+            except LLMError as exc:  # limit darmowego planu nie przerywa całej oceny
+                print(f"\nBŁĄD | {case['question']}\n       {exc}")
+                checks.append((case, None))
+                continue
+            saved[case["question"]] = result  # zapis od razu: przerwany przebieg nie traci odpowiedzi
+            ANSWERS.write_text(
+                json.dumps({"config": config, "answers": saved}, ensure_ascii=False, indent=1), encoding="utf-8"
+            )
         check = check_answer(case, result)
         checks.append((case, check))
         details = []
@@ -99,7 +130,7 @@ def evaluate_answers(conn: psycopg.Connection, cases: list[dict]) -> None:
     outside = [check for case, check in answered if not case["expected"]]
     print(
         f"\nOdpowiedzi poprawne: {sum(c['ok'] for _, c in answered)}/{len(answered)}"
-        f" (błędy API: {len(checks) - len(answered)})"
+        f" (z zapisu: {reused}, błędy API: {len(checks) - len(answered)})"
         f"\n  pytania z odpowiedzią w OWU: {sum(c['ok'] for c in inside)}/{len(inside)}"
         f", w tym niepotrzebne odmowy: {sum(c['refused'] for c in inside)}"
         f", z wszystkimi faktami: {sum(not c['missing'] for c in inside)}"
@@ -115,7 +146,7 @@ def main() -> None:
     with psycopg.connect(DATABASE_URL) as conn:
         evaluate_search(conn, [case for case in cases if case["expected"]])
         if "--answers" in sys.argv[1:]:
-            evaluate_answers(conn, cases)
+            evaluate_answers(conn, cases, fresh="--fresh" in sys.argv[1:])
 
 
 if __name__ == "__main__":
