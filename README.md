@@ -56,7 +56,7 @@ Embeddingi liczone są tylko dla fragmentów, które ich nie mają. Po ponownym 
 .venv\Scripts\python -m app.search "czy zalanie przez sąsiada jest objęte ochroną?"
 ```
 
-Trafność wyszukiwania na 12 pytaniach z `eval/questions.json`, które mają odpowiedź w dokumentach: czy właściwa strona jest na 1. miejscu (hit@1), w pierwszych 5 (hit@5) i średnia odwrotność jej pozycji (MRR). Opis oceny odpowiedzi jest w sekcji „Ocena odpowiedzi”.
+Trafność wyszukiwania na 22 pytaniach z `eval/questions.json`, które mają odpowiedź w dokumentach: czy właściwa strona jest na 1. miejscu (hit@1), w pierwszych 5 (hit@5) i średnia odwrotność jej pozycji (MRR). Opis oceny odpowiedzi jest w sekcji „Ocena odpowiedzi”.
 
 ```powershell
 .venv\Scripts\python -m app.evaluate
@@ -89,15 +89,15 @@ Darmowe plany mają niskie limity. Przy Groq przez FreeLLMAPI to ok. 7000 token�
 .venv\Scripts\python -m app.evaluate --answers
 ```
 
-Oprócz wyszukiwania zadaje wszystkie 17 pytań z `eval/questions.json` przez tę samą funkcję co `/ask` i sprawdza:
+Oprócz wyszukiwania zadaje wszystkie 30 pytań z `eval/questions.json` przez tę samą funkcję co `/ask` i sprawdza:
 
-- **Odmowy:** 5 pytań nie ma odpowiedzi w dokumentach (np. cena OC samochodu, próba „zignoruj instrukcje”) i powinno dostać „Nie wiem”. Pozostałe 12 nie powinno.
+- **Odmowy:** 8 pytań nie ma odpowiedzi w dokumentach (np. cena OC samochodu, numer infolinii innego ubezpieczyciela, dwie próby „zignoruj instrukcje”) i powinno dostać „Nie wiem”. Pozostałe 22 nie powinno.
 - **Fakty:** odpowiedź musi zawierać kluczowe informacje z pola `must` (wyrażenia regularne, np. `30[ -]?dni` albo wzmianka o OC). Każdy taki fakt sprawdziłem na oczekiwanej stronie dokumentu.
 - **Cytaty:** odpowiedź musi cytować oczekiwaną stronę. Liczone są też cytaty innych stron, które często oznaczają zdania nie na temat, oraz błędne oznaczenia: liczba w nawiasie, która nie wskazuje żadnego fragmentu, np. `[67]` albo `[F9]`.
 
-To prosty test faktów, bez drugiego modelu w roli oceniającego. Nie wyłapie każdego zdania nie na temat ani twierdzenia, którego cytowany fragment nie potwierdza. Przy darmowym planie Groq całość trwa ok. 10 minut.
+To prosty test faktów, bez drugiego modelu w roli oceniającego. Nie wyłapie każdego zdania nie na temat ani twierdzenia, którego cytowany fragment nie potwierdza. Przy darmowym planie Groq całość trwa ok. 15–20 minut i zużywa dużą część dziennego limitu tokenów.
 
-Wyniki z 2026-12-09 (embeddingi `gemini-embedding-001`, fragmenty 2000 znaków, odpowiedzi `qwen/qwen3.8-27b` przez Groq):
+Wyniki na pierwszych 17 pytaniach z 2026-12-09 (embeddingi `gemini-embedding-001`, fragmenty 2000 znaków, odpowiedzi `qwen/qwen3.8-27b` przez Groq):
 
 | Miara | Wynik bazowy | Z tytułem sekcji | Cytaty `[Fn]` |
 |---|---|---|---|
@@ -113,6 +113,17 @@ Dwa wzorce faktów były za wąskie („30 dni” nie łapało „30-dniowa”, 
 Przyczyną nie było wyszukiwanie: str. 31 była na 2. miejscu dla obu pytań. Zaczyna się jednak od punktu „70.7. posiadania zwierząt domowych”, bez nazwy sekcji i bez zdania, które ten punkt otwiera (str. 30). Po dodaniu tytułu sekcji pytanie o sąsiada jest poprawne i cytuje str. 31. Przy pytaniu ogólnym model wspomina już o OC, ale zdanie o zwierzętach przypisuje fragmentowi ze str. 29, a jeden cytat to „[67]”, czyli numer punktu OWU zamiast numeru fragmentu. To jeden przebieg modelu, więc różnica jednego pytania mieści się w zmienności odpowiedzi.
 
 Po zmianie oznaczeń na `[F1]`…`[F5]` żadna odpowiedź nie ma błędnego oznaczenia, a ogólne pytanie o psa cytuje str. 31. Model częściej podaje też kilka fragmentów przy jednym zdaniu (`[F1][F2]`), bo prompt pokazuje taki przykład. To ułatwia trafienie w oczekiwaną stronę, więc część poprawy może wynikać z tego, a nie z samej litery „F”. To znów jeden przebieg.
+
+Zestaw rozszerzony do 30 pytań (2026-12-09, konfiguracja jak w kolumnie „Cytaty `[Fn]`”). Nowe pytania dotyczą m.in. mieszkania zastępczego, przeprowadzki, naprawy AGD, napadu ulicznego, basenu, terminu wypłaty, raty składki, reklamacji, sprzedaży mieszkania i trzęsienia ziemi.
+
+| Miara | 30 pytań |
+|---|---|
+| Wyszukiwanie: hit@1 / hit@5 / MRR (22 pytania) | 15/22 / 22/22 / 0,81 |
+| Pytania z odpowiedzią w OWU: poprawne / z wszystkimi faktami / z cytatem oczekiwanej strony | 21/21 / 21/21 / 21/21 (1 bez odpowiedzi API) |
+| Cytaty spoza oczekiwanych stron / błędne oznaczenia | 10 / 0 |
+| Poprawne odmowy na pytania spoza OWU | nie ocenione (0/8 odpowiedzi API) |
+
+Wszystkie 10 nowych pytań ma właściwą stronę na 1. miejscu, bo są bardziej konkretne niż pierwsze 12. W trakcie przebiegu skończył się dzienny limit tokenów Groq, więc 9 ostatnich pytań (trzęsienie ziemi i wszystkie 8 spoza OWU) dostało błąd 429 zamiast odpowiedzi. Te wyniki trzeba uzupełnić po odnowieniu limitu.
 
 ## Podgląd fragmentów
 
