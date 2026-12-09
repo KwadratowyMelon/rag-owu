@@ -31,8 +31,10 @@ def test_embed_missing_then_search(conn):
     assert embed_missing(conn, fake_embed) == (3, 3)
     assert embed_missing(conn, fake_embed) == (0, 0)  # drugi raz nic nie kosztuje
 
+    conn.execute("UPDATE chunks SET section = 'Ryzyka' WHERE content = 'pożar'")
     results = search(conn, vector(0.2, 1), k=2)
-    assert [content for _, _, content, _ in results] == ["zalanie", "pożar"]
+    # sekcja trafia do treści dla modelu, choć embedding liczono bez niej
+    assert [content for _, _, content, _ in results] == ["zalanie", "Sekcja: Ryzyka\npożar"]
     assert results[0][3] == pytest.approx(0.98, abs=0.01)
 
 

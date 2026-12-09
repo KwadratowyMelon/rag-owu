@@ -12,3 +12,6 @@ CREATE TABLE IF NOT EXISTS chunks (
 
 -- długość = DIMENSIONS w app/embed.py; NULL do czasu uruchomienia app.embed
 ALTER TABLE chunks ADD COLUMN IF NOT EXISTS embedding vector(1536);
+
+-- tytuł sekcji, w której zaczyna się fragment; widzi go model, ale nie wchodzi do embeddingu
+ALTER TABLE chunks ADD COLUMN IF NOT EXISTS section text NOT NULL DEFAULT '';

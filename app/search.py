@@ -11,11 +11,14 @@ TOP_K = 5
 
 
 def search(conn: psycopg.Connection, query_vector: list[float], k: int = TOP_K) -> list[tuple]:
-    """Wiersze (source, page, content, podobieństwo cosinusowe), od najbliższego."""
+    """Wiersze (source, page, content, podobieństwo cosinusowe), od najbliższego.
+    Treść dostaje na początku tytuł sekcji: embedding go nie zawiera, ale model ma kontekst."""
     # ponytail: dokładne przeszukanie całej tabeli; indeks HNSW przy dziesiątkach tysięcy fragmentów
     return conn.execute(
         """
-        SELECT source, page, content, 1 - (embedding <=> %(query)s::vector) AS similarity
+        SELECT source, page,
+               CASE WHEN section = '' THEN content ELSE 'Sekcja: ' || section || E'\\n' || content END,
+               1 - (embedding <=> %(query)s::vector) AS similarity
         FROM chunks
         WHERE embedding IS NOT NULL
         ORDER BY embedding <=> %(query)s::vector

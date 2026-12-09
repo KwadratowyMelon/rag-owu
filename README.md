@@ -23,7 +23,7 @@ Publiczne pliki OWU w `data/` (poza repozytorium). Wczytanie do bazy:
 .venv\Scripts\python -m app.ingest
 ```
 
-Tekst jest czyszczony i dzielony na fragmenty po ok. 2000 znaków z zakładką 300, osobno dla każdej strony. Ponowne uruchomienie zastępuje fragmenty tych samych plików. Skany bez warstwy tekstowej są zgłaszane i pomijane.
+Tekst jest czyszczony i dzielony na fragmenty po ok. 2000 znaków z zakładką 300, osobno dla każdej strony. Każdy fragment dostaje tytuł sekcji, w której się zaczyna (tekst czcionką co najmniej 1,5 raza większą niż tekst główny, np. „OC w życiu prywatnym”), bo strona często zaczyna się w środku wyliczenia. Model widzi ten tytuł nad treścią fragmentu, ale embedding liczony jest bez niego: wersja z tytułem w embeddingu pogorszyła wyszukiwanie (MRR 0,65 → 0,56), bo fragmenty jednej sekcji stały się do siebie zbyt podobne i pytanie o OC w USA przestało trafiać na stronę 14. Ponowne uruchomienie zastępuje fragmenty tych samych plików. Skany bez warstwy tekstowej są zgłaszane i pomijane.
 
 ## Dostawca modeli
 
@@ -95,17 +95,19 @@ Oprócz wyszukiwania zadaje wszystkie 17 pytań z `eval/questions.json` przez t�
 
 To prosty test faktów, bez drugiego modelu w roli oceniającego. Nie wyłapie każdego zdania nie na temat ani twierdzenia, którego cytowany fragment nie potwierdza. Przy darmowym planie Groq całość trwa ok. 10 minut.
 
-Wynik bazowy z 2026-12-09 (embeddingi `gemini-embedding-001`, fragmenty 2000 znaków, odpowiedzi `qwen/qwen3.8-27b` przez Groq):
+Wyniki z 2026-12-09 (embeddingi `gemini-embedding-001`, fragmenty 2000 znaków, odpowiedzi `qwen/qwen3.8-27b` przez Groq):
 
-| Miara | Wynik |
-|---|---|
-| Wyszukiwanie: hit@1 / hit@5 / MRR (12 pytań) | 5/12 / 12/12 / 0,65 |
-| Odpowiedzi poprawne łącznie | 15/17 |
-| Pytania z odpowiedzią w OWU: poprawne / z wszystkimi faktami / z cytatem oczekiwanej strony | 10/12 / 11/12 / 10/12 |
-| Cytaty spoza oczekiwanych stron | 9 |
-| Poprawne odmowy na pytania spoza OWU | 5/5 |
+| Miara | Wynik bazowy | Z tytułem sekcji |
+|---|---|---|
+| Wyszukiwanie: hit@1 / hit@5 / MRR (12 pytań) | 5/12 / 12/12 / 0,65 | 5/12 / 12/12 / 0,65 |
+| Odpowiedzi poprawne łącznie | 15/17 | 16/17 |
+| Pytania z odpowiedzią w OWU: poprawne / z wszystkimi faktami / z cytatem oczekiwanej strony | 10/12 / 11/12 / 10/12 | 11/12 / 12/12 / 11/12 |
+| Cytaty spoza oczekiwanych stron | 9 | 9 |
+| Poprawne odmowy na pytania spoza OWU | 5/5 | 5/5 |
 
 Dwa wzorce faktów były za wąskie („30 dni” nie łapało „30-dniowa”, „powodzi” nie łapało „powódź”). Po ich poprawieniu te same odpowiedzi oceniłem ponownie, bez nowego zapytania do modelu. Oba błędy, które zostały, dotyczą psa: przy pytaniu ogólnym model mówi o wyłączeniu z ochrony od dewastacji i pomija OC w życiu prywatnym (str. 31), a przy pytaniu o szkodę u sąsiada wniosek jest dobry, ale cytowane strony 29 i 32 go nie potwierdzają.
+
+Przyczyną nie było wyszukiwanie: str. 31 była na 2. miejscu dla obu pytań. Zaczyna się jednak od punktu „70.7. posiadania zwierząt domowych”, bez nazwy sekcji i bez zdania, które ten punkt otwiera (str. 30). Po dodaniu tytułu sekcji pytanie o sąsiada jest poprawne i cytuje str. 31. Przy pytaniu ogólnym model wspomina już o OC, ale zdanie o zwierzętach przypisuje fragmentowi ze str. 29, a jeden cytat to „[67]”, czyli numer punktu OWU zamiast numeru fragmentu. To jeden przebieg modelu, więc różnica jednego pytania mieści się w zmienności odpowiedzi.
 
 ## Podgląd fragmentów
 

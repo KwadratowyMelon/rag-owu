@@ -4,8 +4,8 @@ from app.config import DATABASE_URL
 from app.ingest import SCHEMA, clean_text, ingest_file, split_text
 
 
-def make_pdf(pages: list[str]) -> bytes:
-    """Najprostszy PDF z jedną linią tekstu ASCII na stronę."""
+def make_pdf(pages: list[str | tuple[str, str]]) -> bytes:
+    """Najprostszy PDF z jedną linią tekstu ASCII na stronę; krotka (tytuł, tekst) daje tytuł czcionką 24."""
     kids = " ".join(f"{4 + 2 * i} 0 R" for i in range(len(pages)))
     objects = [
         "<< /Type /Catalog /Pages 2 0 R >>",
@@ -13,7 +13,10 @@ def make_pdf(pages: list[str]) -> bytes:
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ]
     for i, text in enumerate(pages):
-        stream = f"BT /F1 12 Tf 50 800 Td ({text}) Tj ET" if text else ""
+        if isinstance(text, tuple):
+            stream = f"BT /F1 24 Tf 50 800 Td ({text[0]}) Tj /F1 12 Tf 0 -30 Td ({text[1]}) Tj ET"
+        else:
+            stream = f"BT /F1 12 Tf 50 800 Td ({text}) Tj ET" if text else ""
         objects.append(
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
             f"/Resources << /Font << /F1 3 0 R >> >> /Contents {5 + 2 * i} 0 R >>"
@@ -68,3 +71,23 @@ def test_ingest_file(tmp_path):
         conn.rollback()  # test nie zostawia śladów w bazie
 
     assert rows == [(1, "Zakres ochrony obejmuje pozar"), (3, "Wylaczenia")]
+
+
+def test_ingest_file_adds_section_title(tmp_path):
+    path = tmp_path / "test-sekcje.pdf"
+    pages = [("Pozar", "Obejmujemy ogien i dym"), "70.7. posiadania psa", ("Wstep do rozdzialu.", "dalej")]
+    path.write_bytes(make_pdf(pages))
+
+    with psycopg.connect(DATABASE_URL) as conn:
+        conn.execute(SCHEMA.read_text(encoding="utf-8"))
+        ingest_file(conn, path)
+        rows = conn.execute(
+            "SELECT section, content FROM chunks WHERE source = %s ORDER BY page", (path.name,)
+        ).fetchall()
+        conn.rollback()
+
+    assert rows == [
+        ("", "Pozar Obejmujemy ogien i dym"),  # fragment zaczyna się od tytułu
+        ("Pozar", "70.7. posiadania psa"),  # tytuł z poprzedniej strony
+        ("Pozar", "Wstep do rozdzialu. dalej"),  # zdanie z kropką to nie tytuł
+    ]
