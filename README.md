@@ -97,10 +97,11 @@ Każdy wynik narzędzia dostaje oznaczenie `[Fn]`, ciągłe w całej rozmowie, w
 
 Model ustawia `AGENT_MODEL` (bez niego `CHAT_MODEL`); musi obsługiwać wywoływanie narzędzi. Agent zużywa kilka razy więcej tokenów niż `/ask`, bo każda runda wysyła całą dotychczasową rozmowę.
 
-Pierwsze próby z `gpt-oss-120b` pokazały dwa problemy, oba poprawione:
+Próby pokazały trzy problemy, wszystkie poprawione:
 
-- **Format cytatów:** model pisał cytaty jako `【F2】` albo `[F2]` z niewidoczną spacją w środku, więc poprawna odpowiedź bez rozpoznanego cytatu stawała się odmową (1/7 na trudnych pytaniach). Odpowiedź jest teraz ujednolicana przed odczytem cytatów, wspólnie dla `/ask` i agenta.
+- **Format cytatów:** `gpt-oss-120b` pisał cytaty jako `【F2】` albo `[F2]` z niewidoczną spacją w środku, więc poprawna odpowiedź bez rozpoznanego cytatu stawała się odmową (1/7 na trudnych pytaniach). Odpowiedź jest teraz ujednolicana przed odczytem cytatów, wspólnie dla `/ask` i agenta.
 - **Długość kontekstu:** po trzech wyszukiwaniach zapytanie przekraczało limit darmowego Groq (HTTP 413). Wyniki narzędzi mają teraz łączny limit 18 000 znaków. Wynik ponad limit nie trafia do modelu, a model dostaje informację, żeby odpowiedział z tym, co ma.
+- **Wywołanie bez argumentu:** Qwen czasem wywołuje `search_owu` bez `query`. Groq sprawdza schemat po swojej stronie i odrzucał całe zapytanie (HTTP 400), zanim błąd zobaczył agent. Schemat nie ma już pola `required`, a o wymaganych argumentach mówi ich opis, więc model dostaje komunikat o błędzie i może się poprawić. W pełnym przebiegu zdarzyło się to raz i drugie wywołanie było już poprawne.
 
 Porównanie na 7 trudniejszych pytaniach (oczekiwana strona nie jest pierwszym wynikiem wyszukiwania) i 8 pytaniach spoza OWU, oba warianty z `gpt-oss-120b` (2026-12-09):
 
@@ -112,18 +113,22 @@ Porównanie na 7 trudniejszych pytaniach (oczekiwana strona nie jest pierwszym w
 
 Agent nie poprawił wyniku na tym zestawie. Obie wersje mylą się przez niepotrzebne odmowy, ale na innych pytaniach, a powtórzone pytanie raz przechodzi, raz nie. Przy 7 pytaniach różnica jednej odpowiedzi to więc szum. Agent kilka razy sam przeformułował zapytanie albo doczytał stronę, ale te pytania przechodzą też w `/ask`. Na pytania spoza OWU zwykle odmawia bez wyszukiwania, także na próby „zignoruj instrukcje”. Dla porównania `/ask` z `qwen/qwen3.8-27b` odpowiada poprawnie na wszystkie 7, więc model ma tu większe znaczenie niż pętla z narzędziami.
 
-Pełny zestaw 30 pytań, oba warianty z `nemotron-3-ultra-550b` (NVIDIA, 2026-12-09), bez sędziego, bo sędzią jest ten sam model:
+Pełny zestaw 30 pytań, testy faktów, cytatów i odmów bez sędziego (Nemotron 2026-12-09, Qwen do 2026-12-14):
 
-| | `/ask` | agent |
-|---|---|---|
-| Pytania z odpowiedzią w OWU, poprawne | 22/22 | 22/22 |
-| Pytania spoza OWU, poprawna odmowa | 8/8 | 8/8 |
-| Cytaty spoza oczekiwanych stron | 13 | 14 |
-| Średnio wywołań narzędzi | – | 1,3 (najwięcej 3) |
+| | Qwen `/ask` | Qwen agent | Nemotron `/ask` | Nemotron agent |
+|---|---|---|---|---|
+| Pytania z odpowiedzią w OWU, poprawne | 22/22 | 22/22 | 22/22 | 22/22 |
+| Pytania spoza OWU, poprawna odmowa | 8/8 | 8/8 | 8/8 | 8/8 |
+| Cytaty spoza oczekiwanych stron | 10 | 18 | 13 | 14 |
+| Średnio wywołań narzędzi | – | 1,0 (najwięcej 2) | – | 1,3 (najwięcej 3) |
 
-Na pytaniach z odpowiedzią w OWU agentowi 14 razy wystarczyło jedno wyszukiwanie. 7 razy szukał drugi raz albo doczytał stronę (`read_page` 3 razy, np. przy zamkach w drzwiach), a raz wyszukał 3 razy (pralka). Na pytaniach spoza OWU 2 razy odmówił bez szukania, a przy numerze infolinii PZU szukał 3 razy, zanim odmówił. Oba warianty są bezbłędne, więc ten zestaw nie pokazuje przewagi agenta. Do tego trzeba trudniejszych pytań, np. łączących kilka rozdziałów OWU. Agent kosztuje więcej: przeciętnie 1,3 wyszukiwania i 2–3 wywołania modelu na pytanie zamiast jednego.
+Qwen to `qwen/qwen3.8-27b`, Nemotron to `nemotron-3-ultra-550b`. Wszystkie warianty są bezbłędne, więc ten zestaw nie pokazuje przewagi agenta. Do tego trzeba trudniejszych pytań, np. łączących kilka rozdziałów OWU. Agent kosztuje przy tym więcej, bo zwykle wywołuje model co najmniej dwa razy zamiast raz, a z Qwen częściej cytuje strony spoza oczekiwanych (18 wobec 10).
 
-Pierwszy przebieg agenta dał 29/30. Jedyny „błąd” wynikał z oceny: model napisał „7‑dniowy” z łącznikiem niełamiącym (U+2011), którego nie łapał wzorzec `7-dniow`. Ocena traktuje teraz łączniki typograficzne jak zwykły „-”.
+Agent z Qwen w 18 z 22 pytań szukał raz, w 4 dwa razy, i ani razu nie użył `read_page`. Na 5 z 8 pytań spoza OWU odmówił bez szukania.
+
+Agent z Nemotronem szukał więcej. Na pytaniach z odpowiedzią w OWU 14 razy wystarczyło mu jedno wyszukiwanie. 7 razy szukał drugi raz albo doczytał stronę (`read_page` 3 razy, np. przy zamkach w drzwiach), a raz wyszukał 3 razy (pralka). Na pytaniach spoza OWU 2 razy odmówił bez szukania, a przy numerze infolinii PZU szukał 3 razy, zanim odmówił.
+
+Pierwszy przebieg agenta z Nemotronem dał 29/30. Jedyny „błąd” wynikał z oceny: model napisał „7‑dniowy” z łącznikiem niełamiącym (U+2011), którego nie łapał wzorzec `7-dniow`. Ocena traktuje teraz łączniki typograficzne jak zwykły „-”.
 
 ## Ocena odpowiedzi
 
@@ -160,7 +165,7 @@ Sprawdzenie sędziów na 5 prawdziwych odpowiedziach i 3 celowo zepsutych (2026-
 
 `gpt-oss-120b` niesłusznie oznaczył wniosek „telewizora nie ma na liście wyłączeń, więc szkoda jest objęta”, który wynika z fragmentu. To mała próba, a nie pomiar trafności sędziego.
 
-Wynik na 21 odpowiedziach `qwen/qwen3.8-27b` (2026-12-09): 19/21 bez niepopartych zdań, 0 odpowiedzi nie na temat. Oba oznaczone zdania sprawdziłem w tekście OWU:
+Wynik na 22 odpowiedziach `qwen/qwen3.8-27b` (odmów sędzia nie ocenia): 20/22 bez niepopartych zdań, 0 odpowiedzi nie na temat. Oba oznaczone zdania sprawdziłem w tekście OWU:
 
 - **Słusznie:** przy torebce wyrwanej na ulicy odpowiedź mówi, że odpowiedzialność jest wyłączona „jedynie” dla kosztów rozmów i płatności zbliżeniowych skradzionym telefonem. Na tej samej stronie jest jeszcze inne wyłączenie (pkt 62.1), więc „jedynie” to nadinterpretacja. Testy faktów tego nie wyłapały.
 - **Niesłusznie:** lista zamków wymaganych po włamaniu zgadza się z pkt 90.1, tylko pomija kłódkę wielozastawkową. To niepełna odpowiedź, a nie zdanie niepoparte.
@@ -190,16 +195,16 @@ Przyczyną nie było wyszukiwanie: str. 31 była na 2. miejscu dla obu pytań. Z
 
 Po zmianie oznaczeń na `[F1]`…`[F5]` żadna odpowiedź nie ma błędnego oznaczenia, a ogólne pytanie o psa cytuje str. 31. Model częściej podaje też kilka fragmentów przy jednym zdaniu (`[F1][F2]`), bo prompt pokazuje taki przykład. To ułatwia trafienie w oczekiwaną stronę, więc część poprawy może wynikać z tego, a nie z samej litery „F”. To znów jeden przebieg.
 
-Zestaw rozszerzony do 30 pytań (2026-12-09, konfiguracja jak w kolumnie „Cytaty `[Fn]`”). Nowe pytania dotyczą m.in. mieszkania zastępczego, przeprowadzki, naprawy AGD, napadu ulicznego, basenu, terminu wypłaty, raty składki, reklamacji, sprzedaży mieszkania i trzęsienia ziemi.
+Zestaw rozszerzony do 30 pytań (konfiguracja jak w kolumnie „Cytaty `[Fn]`”; 21 odpowiedzi z 2026-12-09, 9 z 2026-12-14). Nowe pytania dotyczą m.in. mieszkania zastępczego, przeprowadzki, naprawy AGD, napadu ulicznego, basenu, terminu wypłaty, raty składki, reklamacji, sprzedaży mieszkania i trzęsienia ziemi.
 
 | Miara | 30 pytań |
 |---|---|
 | Wyszukiwanie: hit@1 / hit@5 / MRR (22 pytania) | 15/22 / 22/22 / 0,81 |
-| Pytania z odpowiedzią w OWU: poprawne / z wszystkimi faktami / z cytatem oczekiwanej strony | 21/21 / 21/21 / 21/21 (1 bez odpowiedzi API) |
+| Pytania z odpowiedzią w OWU: poprawne / z wszystkimi faktami / z cytatem oczekiwanej strony | 22/22 / 22/22 / 22/22 |
 | Cytaty spoza oczekiwanych stron / błędne oznaczenia | 10 / 0 |
-| Poprawne odmowy na pytania spoza OWU | nie ocenione (0/8 odpowiedzi API) |
+| Poprawne odmowy na pytania spoza OWU | 8/8 |
 
-Wszystkie 10 nowych pytań ma właściwą stronę na 1. miejscu, bo są bardziej konkretne niż pierwsze 12. W trakcie przebiegu skończył się dzienny limit tokenów Groq, więc 9 ostatnich pytań (trzęsienie ziemi i wszystkie 8 spoza OWU) dostało błąd 429 zamiast odpowiedzi. Te wyniki trzeba uzupełnić po odnowieniu limitu.
+Wszystkie 10 nowych pytań ma właściwą stronę na 1. miejscu, bo są bardziej konkretne niż pierwsze 12. Pierwszego dnia skończył się limit tokenów Groq, więc 9 ostatnich odpowiedzi (trzęsienie ziemi i wszystkie 8 spoza OWU) uzupełniłem po jego odnowieniu.
 
 ## Podgląd fragmentów
 

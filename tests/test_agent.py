@@ -88,3 +88,24 @@ def test_agent_skips_tool_output_over_budget(conn, monkeypatch):
     outputs = [m["content"] for m in seen[-1] if m["role"] == "tool"]
     assert outputs[0].startswith("[F1] t.pdf, str. 31") and outputs[1] == agent.OVER_BUDGET
     assert [s["id"] for s in result["sources"]] == [1]  # [F2] nie istnieje, bo model go nie dostał
+
+
+def test_agent_recovers_from_call_without_query(conn):
+    add_pages(conn)
+    # Groq sprawdza "required" po swojej stronie i odrzuca całe zapytanie, zanim błąd zobaczy agent
+    assert all("required" not in tool["function"]["parameters"] for tool in agent.TOOLS)
+    replies = [
+        {"tool_calls": [call("c1", "search_owu")]},
+        {"tool_calls": [call("c2", "search_owu", query="pies")]},
+        {"content": "Odpowiedź [F1]."},
+    ]
+    seen = []
+
+    def fake_ask(messages, model_setting, tools, tool_choice):
+        seen.append([dict(m) for m in messages])
+        return replies[len(seen) - 1]
+
+    result = agent.run(conn, "czy pies?", fake_embed, fake_ask)
+
+    assert seen[1][-1]["content"].startswith("Błędne argumenty narzędzia search_owu")
+    assert result["answer"] == "Odpowiedź [F1]."

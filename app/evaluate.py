@@ -122,7 +122,7 @@ def evaluate_answers(
 ) -> None:
     # ponytail: zmiana danych (ponowny app.ingest) nie unieważnia zapisu, wtedy trzeba --fresh
     if use_agent:
-        respond, path, prompt = agent.run, ANSWERS.with_name("answers-agent.json"), agent.SYSTEM
+        respond, path, prompt = agent.run, ANSWERS.with_name("answers-agent.json"), agent.SYSTEM + json.dumps(agent.TOOLS)
         chat_model = setting("AGENT_MODEL") or setting("CHAT_MODEL")
     else:
         respond, path, prompt, chat_model = answer, ANSWERS, SYSTEM, setting("CHAT_MODEL")
