@@ -78,7 +78,10 @@ def complete(messages: list[dict], model_setting: str = "CHAT_MODEL", **extra) -
     # ucięta odpowiedź nie ma cytatu albo końca: bez tego błędu udawałaby odmowę „Nie wiem”
     if choice.get("finish_reason") == "length":
         raise LLMError(f"Czat ({model}): odpowiedź ucięta po {payload['max_tokens']} tokenach, zwiększ MAX_ANSWER_TOKENS")
-    return choice["message"]
+    message = choice["message"]
+    if not (message.get("content") or "").strip() and not message.get("tool_calls"):
+        raise LLMError(f"Czat ({model}): pusta odpowiedź")  # to też nie jest odmowa
+    return message
 
 
 def chat(system: str, user: str, model_setting: str = "CHAT_MODEL", **extra) -> str:

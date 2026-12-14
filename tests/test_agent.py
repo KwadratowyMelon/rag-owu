@@ -54,6 +54,7 @@ def test_agent_must_answer_after_max_rounds(conn):
     def fake_ask(messages, model_setting, tools, tool_choice):
         choices.append(tool_choice)
         if tool_choice == "none":
+            assert messages[-1] == {"role": "user", "content": agent.LAST_ROUND}
             return {"content": "Odpowiedź [F1]."}
         return {"tool_calls": [call(f"c{len(choices)}", "search_owu", query="pies")]}
 

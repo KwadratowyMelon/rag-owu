@@ -63,6 +63,7 @@ def test_finish_normalizes_gpt_oss_citations():
     assert [s["id"] for s in result["sources"]] == [1, 2]
     result = finish("Pies jest objęty [F2, pkt 70.7]. Reszta też [F1, F2].", fragments)
     assert result["answer"] == "Pies jest objęty [F2]. Reszta też [F1][F2]."
+    assert finish("Limit to 1800 zł\u202f[\u202fF2\u202f].", fragments)["answer"] == "Limit to 1800 zł [F2]."
 
 
 def test_cut_off_answer_is_an_error_not_a_refusal(monkeypatch):
@@ -78,3 +79,8 @@ def test_cut_off_answer_is_an_error_not_a_refusal(monkeypatch):
         llm.chat("s", "u")
     body["choices"][0]["finish_reason"] = "stop"
     assert llm.chat("s", "u") == "Pożar jest obj"
+    body["choices"][0]["message"] = {"content": "\n\n"}
+    with pytest.raises(llm.LLMError, match="pusta odpowiedź"):
+        llm.chat("s", "u")
+    body["choices"][0]["message"] = {"content": None, "tool_calls": [{"id": "c1"}]}
+    assert llm.complete([])["tool_calls"]  # wywołanie narzędzia bez treści jest poprawne

@@ -102,13 +102,14 @@ Każdy wynik narzędzia dostaje oznaczenie `[Fn]`, ciągłe w całej rozmowie, w
 
 Model ustawia `AGENT_MODEL` (bez niego `CHAT_MODEL`); musi obsługiwać wywoływanie narzędzi. Agent zużywa kilka razy więcej tokenów niż `/ask`, bo każda runda wysyła całą dotychczasową rozmowę.
 
-Próby pokazały pięć problemów, wszystkie poprawione:
+Próby pokazały sześć problemów, wszystkie poprawione:
 
 - **Format cytatów:** `gpt-oss-120b` pisał cytaty jako `【F2】` albo `[F2]` z niewidoczną spacją w środku, więc poprawna odpowiedź bez rozpoznanego cytatu stawała się odmową (1/7 na trudnych pytaniach). Odpowiedź jest teraz ujednolicana przed odczytem cytatów, wspólnie dla `/ask` i agenta.
 - **Długość kontekstu:** po trzech wyszukiwaniach zapytanie przekraczało limit darmowego Groq (HTTP 413). Wyniki narzędzi mają teraz łączny limit 18 000 znaków. Wynik ponad limit nie trafia do modelu, a model dostaje informację, żeby odpowiedział z tym, co ma.
 - **Wywołanie bez argumentu:** Qwen czasem wywołuje `search_owu` bez `query`. Groq sprawdza schemat po swojej stronie i odrzucał całe zapytanie (HTTP 400), zanim błąd zobaczył agent. Schemat nie ma już pola `required`, a o wymaganych argumentach mówi ich opis, więc model dostaje komunikat o błędzie i może się poprawić. W pełnym przebiegu zdarzyło się to raz i drugie wywołanie było już poprawne.
 - **Ucięta odpowiedź udawała odmowę:** Nemotron najpierw rozumuje i czasem zużywał na to cały limit 1000 tokenów. Tekst bez cytatu zamieniał się wtedy w „Nie wiem”, także w `/ask`. Teraz ucięta odpowiedź jest błędem, a limit to ustawienie `MAX_ANSWER_TOKENS`.
-- **Cytat z dopiskiem:** Nemotron pisał też `[F2, pkt 70.7]`, więc poprawny cytat ginął. Taki zapis, podobnie jak `[F1, F2]`, jest teraz rozpoznawany.
+- **Inne zapisy cytatu:** Nemotron pisał też `[F2, pkt 70.7]`, a `gpt-oss-120b` `[ F4 ]`, więc poprawne cytaty ginęły. Oba zapisy, podobnie jak `[F1, F2]`, są teraz rozpoznawane.
+- **Pusta odpowiedź po limicie rund:** po 4. rundzie model nie może już wywołać narzędzia, ale często chciał szukać dalej i zwracał pusty tekst, który stawał się odmową. Samo `tool_choice: "none"` nie wystarcza, więc model dostaje teraz wiadomość, że ma odpowiedzieć na podstawie zebranych wyników i powiedzieć, czego w nich brakuje. Pusta odpowiedź jest błędem, a nie odmową. Na 8 pytań spoza OWU agent z Nemotronem po tej zmianie nadal odmawia.
 
 Porównanie na 7 trudniejszych pytaniach (oczekiwana strona nie jest pierwszym wynikiem wyszukiwania) i 8 pytaniach spoza OWU, oba warianty z `gpt-oss-120b` (2026-12-09):
 
@@ -139,22 +140,27 @@ Pierwszy przebieg agenta z Nemotronem dał 29/30. Jedyny „błąd” wynikał z
 
 ### Pytania łączące rozdziały
 
-11 pytań, na które nie da się w pełni odpowiedzieć z jednej strony OWU. Na przykład „W napadzie na ulicy w Berlinie straciłem plecak i 3000 zł gotówki…” wymaga zakresu terytorialnego (str. 14) i limitu na gotówkę (str. 18). Odpowiedź musi cytować stronę z każdego potrzebnego rozdziału. Wyniki z 2026-12-14, po jednym przebiegu:
+11 pytań, na które nie da się w pełni odpowiedzieć z jednej strony OWU. Na przykład „W napadzie na ulicy w Berlinie straciłem plecak i 3000 zł gotówki…” wymaga zakresu terytorialnego (str. 14) i limitu na gotówkę (str. 18). Odpowiedź musi cytować stronę z każdego potrzebnego rozdziału. Poprawne odpowiedzi w kolejnych przebiegach (2026-12-14):
 
-| | Qwen `/ask` | Nemotron `/ask` | Nemotron agent | Nemotron agent, `MAX_TOOL_CHARS=60000` |
-|---|---|---|---|---|
-| Poprawne | 6/11 | 6/11 | 8/11 | 9/11 |
+| Model | `/ask` | agent | agent, `MAX_TOOL_CHARS=60000` |
+|---|---|---|---|
+| `nemotron-3-ultra-550b`, 3 przebiegi | 6, 6, 6 z 11 | 9, 7, 8 z 11 | 9 z 11, 8 z 10, 9 z 10 |
+| `gpt-oss-120b`, 1 przebieg | 5 z 11 | 7 z 10 | – |
+| `qwen/qwen3.8-27b`, 1 przebieg | 6 z 11 | – | – |
 
-Nemotron miał `MAX_ANSWER_TOKENS=4000`. Agent wywoływał narzędzia średnio 2,6 raza na pytanie, najwięcej 4 razy. Agent z Qwen odpowiedział dotąd na jedno z tych pytań, bo skończył się limit Groq.
+Tam, gdzie jest „z 10”, brakuje odpowiedzi na pytanie o włamanie do piwnicy: darmowe API zwracało błąd limitu albo przekraczało czas. To trudne pytanie, na które żaden wariant nie odpowiedział poprawnie, więc te wyniki są trochę zawyżone. Agent z Qwen nie ma wyniku, bo skończył się limit Groq. Nemotron miał `MAX_ANSWER_TOKENS=4000`, a gpt-oss 2000. Po poprawce pustej odpowiedzi i cytatów powtórzyłem tylko te odpowiedzi, na które mogła wpłynąć.
 
-**`/ask` przegrywa na wyszukiwaniu, nie na modelu.** Qwen i Nemotron mylą się na tych samych 5 pytaniach i w każdym z nich w pierwszych 5 wynikach brakuje fragmentu z potrzebną informacją. Na pozostałych 6 oba odpowiadają poprawnie. Jedno zapytanie złożone z kilku wątków trafia głównie w jeden z nich.
+**`/ask` przegrywa głównie na wyszukiwaniu, nie na modelu.** Wszystkie trzy modele mylą się na tych samych 5 pytaniach, Nemotron w każdym z 3 przebiegów. W każdym z nich w pierwszych 5 wynikach brakuje fragmentu z potrzebną informacją, bo jedno zapytanie złożone z kilku wątków trafia głównie w jeden z nich. Na pozostałych 6 Qwen i Nemotron odpowiadają poprawnie, a gpt-oss raz pominął, że OC działa niezależnie od winy.
 
-**Agent szuka osobno dla każdej części pytania**, więc sam znalazł zasadę 60 dni pustego domu (str. 37) i to, że napad uliczny jest objęty tylko w Polsce (str. 14). Przy limicie 18 000 znaków w każdym z jego 3 błędów przepadło co najmniej jedno wyszukiwanie (w poprawnych odpowiedziach: w 3 z 8). Po zwiększeniu limitu poprawne stało się pytanie o powódź. Zostały dwa błędy:
+**Agent szuka osobno dla każdej części pytania** i w każdym przebiegu wypadł lepiej niż `/ask` z tym samym modelem. Sam znajduje zasadę 60 dni pustego domu (str. 37) i zwykle to, że napad uliczny jest objęty tylko w Polsce (str. 14). Nemotron wywoływał narzędzia średnio 2,3 raza na pytanie, najwięcej 4 razy.
 
-- **Mieszkanie zastępcze:** agent nie podaje limitu 20% sumy ubezpieczenia (str. 18). OWU nazywa go „finansowanie działań po szkodzie” i łączy z mieszkaniem zastępczym dopiero przez odwołanie na str. 24.
-- **Włamanie do piwnicy:** agent nie trafia na str. 13, według której sprzęt komputerowy w piwnicy nie jest objęty ochroną.
+**Większy limit wyników narzędzi pomaga w pytaniu o powódź:** z 60 000 znaków Nemotron odpowiedział poprawnie 3 razy na 3, a z domyślnymi 18 000 raz na 3. W obu błędnych przebiegach strona z terminem zgłoszenia szkody (str. 46) była w wyszukiwaniu, które odrzucił limit. Poza tym różnice między limitami mieszczą się w losowości.
 
-To małe liczby. Agent z limitem 18 000 znaków miał w dwóch przebiegach 9/11 (jeszcze przy 1000 tokenów odpowiedzi) i 8/11, więc różnica jednego pytania między limitami mieści się w losowości. Przewaga agenta nad `/ask` (2–3 pytania) jest prawdopodobna, ale do pewności trzeba by kilku przebiegów.
+Co nadal nie działa:
+
+- **Mieszkanie zastępcze:** we wszystkich 6 przebiegach agent z Nemotronem napisał, że limitu kwotowego nie ma, a jest to 20% sumy ubezpieczenia (str. 18). OWU nazywa go „finansowanie działań po szkodzie” i łączy z mieszkaniem zastępczym dopiero przez odwołanie na str. 24.
+- **Włamanie do piwnicy:** agent nie trafia na str. 13, według której sprzęt komputerowy w piwnicy nie jest objęty ochroną, i zwykle obiecuje odszkodowanie za laptopa.
+- **Za wczesne zakończenie szukania:** raz agent po jednym wyszukiwaniu odpowiedział, że napad w Berlinie jest objęty ochroną, bo nie sprawdził zakresu terytorialnego.
 
 ## Ocena odpowiedzi
 
