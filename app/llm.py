@@ -9,8 +9,6 @@ from app.config import setting
 DIMENSIONS = 1536  # tyle samo co kolumna w db/init.sql; zmiana wymaga przeliczenia wszystkiego
 RETRIES = 4
 MAX_WAIT = 60  # sekund; darmowe plany liczą limity tokenów na minutę
-# limit długości odpowiedzi: koszt, a w darmowych planach także rezerwacja limitu tokenów na minutę
-MAX_ANSWER_TOKENS = 1000
 
 
 class LLMError(RuntimeError):
@@ -75,8 +73,12 @@ def complete(messages: list[dict], model_setting: str = "CHAT_MODEL", **extra) -
     model = setting(model_setting)
     if not model:
         raise LLMError(f"Brak {model_setting} (plik .env lub zmienna środowiskowa)")
-    payload = {"model": model, "temperature": 0, "max_tokens": MAX_ANSWER_TOKENS, "messages": messages, **extra}
-    return post("/chat/completions", payload, f"Czat ({model})")["choices"][0]["message"]
+    payload = {"model": model, "temperature": 0, "max_tokens": int(setting("MAX_ANSWER_TOKENS")), "messages": messages, **extra}
+    choice = post("/chat/completions", payload, f"Czat ({model})")["choices"][0]
+    # ucięta odpowiedź nie ma cytatu albo końca: bez tego błędu udawałaby odmowę „Nie wiem”
+    if choice.get("finish_reason") == "length":
+        raise LLMError(f"Czat ({model}): odpowiedź ucięta po {payload['max_tokens']} tokenach, zwiększ MAX_ANSWER_TOKENS")
+    return choice["message"]
 
 
 def chat(system: str, user: str, model_setting: str = "CHAT_MODEL", **extra) -> str:

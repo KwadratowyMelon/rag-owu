@@ -5,7 +5,7 @@ import pytest
 
 from app.answer import NO_ANSWER
 from app.embed import embed_missing
-from app.evaluate import QUESTIONS, check_answer, first_hit
+from app.evaluate import check_answer, first_hit, load_cases
 from app.search import search
 from tests.conftest import vector
 
@@ -56,10 +56,20 @@ def test_check_answer():
     assert check_answer({"expected": []}, good) == {"ok": False, "refused": False}
 
 
+def test_check_answer_needs_every_group():
+    groups = [[["Przewodnik", 14], ["Informacje", 2]], [["Przewodnik", 31]]]
+    case = {"groups": groups, "expected": sum(groups, [])}
+    sources = [{"id": 1, "source": "Informacje.pdf", "page": 2}, {"id": 2, "source": "Przewodnik.pdf", "page": 31}]
+    assert check_answer(case, {"answer": "Nie [F1]. Tak [F2].", "sources": sources})["ok"]
+    one_chapter = check_answer(case, {"answer": "Nie [F1].", "sources": sources[:1]})
+    assert not one_chapter["ok"] and not one_chapter["cites_expected"] and one_chapter["extra"] == []
+
+
 def test_questions_file():
-    cases = json.loads(QUESTIONS.read_text(encoding="utf-8"))
+    cases = load_cases()
     for case in cases:
         assert case["question"] and isinstance(case["expected"], list)
+        assert all(case.get("groups", [True]))  # pusta grupa: odpowiedź nigdy nie byłaby poprawna
         for pattern in case.get("must", []):
             re.compile(pattern)
     assert any(not case["expected"] for case in cases)  # są pytania, na które trzeba odmówić

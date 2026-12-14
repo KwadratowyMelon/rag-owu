@@ -17,9 +17,7 @@ from app.llm import complete, embed_texts
 from app.search import search
 
 MAX_ROUNDS = 4  # rundy wywołań narzędzi; potem agent musi odpowiedzieć z tym, co zebrał
-# łączna długość wyników narzędzi, ok. 6000 tokenów: darmowy Groq odrzuca zapytania powyżej ok. 8000 tokenów
-# (HTTP 413), a jedno wyszukiwanie to do ok. 10 000 znaków; większy limit przy płatnym API
-MAX_TOOL_CHARS = 18000
+MAX_TOOL_CHARS = int(setting("MAX_TOOL_CHARS"))  # łączna długość wyników narzędzi, opis w app/config.py
 OVER_BUDGET = "Pominięto: limit długości wyników narzędzi. Odpowiedz na podstawie dotychczasowych wyników."
 
 SYSTEM = f"""Odpowiadasz na pytania o ubezpieczenie domu wyłącznie na podstawie ogólnych warunków ubezpieczenia (OWU), do których masz dostęp przez narzędzia.

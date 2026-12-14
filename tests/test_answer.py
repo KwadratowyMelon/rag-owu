@@ -61,3 +61,20 @@ def test_finish_normalizes_gpt_oss_citations():
     result = finish("Termin to 7 dni [​F1]. Druga rzecz【F2】.", fragments)
     assert result["answer"] == "Termin to 7 dni [F1]. Druga rzecz[F2]."
     assert [s["id"] for s in result["sources"]] == [1, 2]
+    result = finish("Pies jest objęty [F2, pkt 70.7]. Reszta też [F1, F2].", fragments)
+    assert result["answer"] == "Pies jest objęty [F2]. Reszta też [F1][F2]."
+
+
+def test_cut_off_answer_is_an_error_not_a_refusal(monkeypatch):
+    import pytest
+
+    from app import llm
+
+    monkeypatch.setenv("CHAT_MODEL", "m")
+    monkeypatch.setenv("MAX_ANSWER_TOKENS", "50")
+    body = {"choices": [{"finish_reason": "length", "message": {"content": "Pożar jest obj"}}]}
+    monkeypatch.setattr(llm, "post", lambda path, payload, label: body)
+    with pytest.raises(llm.LLMError, match="po 50 tokenach"):
+        llm.chat("s", "u")
+    body["choices"][0]["finish_reason"] = "stop"
+    assert llm.chat("s", "u") == "Pożar jest obj"

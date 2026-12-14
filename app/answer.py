@@ -50,6 +50,8 @@ def finish(reply: str, fragments: list[tuple]) -> dict:
     # bez ujednolicenia poprawna odpowiedź bez rozpoznanego cytatu zamieniała się w odmowę
     reply = re.sub("[​-‍⁠﻿]", "", reply).replace("【", "[").replace("】", "]")
     reply = re.sub(r"[^\S\n]", " ", reply).strip()
+    # Nemotron pisze też [F2, pkt 70.7]; [F1, F2] to dwa cytaty w jednym nawiasie
+    reply = re.sub(r"\[(F\d+\b[^\[\]]+)\]", lambda mark: "".join(f"[{n}]" for n in re.findall(r"F\d+", mark[1])), reply)
     # "F" odróżnia fragment od numeru punktu OWU: bez niego model zacytował [67] zamiast [1]
     cited = sorted({int(n) for n in re.findall(r"\[F(\d+)\]", reply) if 1 <= int(n) <= len(fragments)})
     # bez cytatu nie da się pokazać źródła, więc taka odpowiedź też jest odmową

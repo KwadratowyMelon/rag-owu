@@ -10,6 +10,8 @@ Odpowiedzi trafiają do eval/answers.json (agenta: eval/answers-agent.json) zara
 tylko o brakujące, a zapisane ocenia ponownie, np. po poprawieniu wzorców "must".
 Werdykty sędziego też są zapisywane, dla danego JUDGE_MODEL i promptu sędziego.
 
+"expected" to strony, z których wystarczy dowolna. Pytanie łączące rozdziały ma zamiast tego "groups",
+listę takich grup: odpowiedź musi cytować stronę z każdej grupy.
 Pytanie z pustym "expected" nie ma odpowiedzi w dokumentach i powinno dostać odmowę.
 "must" to wyrażenia regularne (bez rozróżniania wielkości liter), które musi zawierać
 dobra odpowiedź. To prosty test faktów, nie ocena całej odpowiedzi: nie wyłapie zdań
@@ -54,6 +56,19 @@ def first_hit(results: list[tuple], expected: list[list]) -> int | None:
     return None
 
 
+def load_cases() -> list[dict]:
+    cases = json.loads(QUESTIONS.read_text(encoding="utf-8"))
+    for case in cases:
+        if "groups" in case:
+            case["expected"] = sum(case["groups"], [])
+    return cases
+
+
+def page_groups(case: dict) -> list[list]:
+    """Grupy stron, z których każda musi być cytowana; zwykłe pytanie ma jedną: "expected"."""
+    return case.get("groups", [case["expected"]])
+
+
 def check_answer(case: dict, result: dict) -> dict:
     """Ocena jednej odpowiedzi z app.answer; "ok" to wynik całościowy."""
     refused = result["answer"] == NO_ANSWER
@@ -63,7 +78,7 @@ def check_answer(case: dict, result: dict) -> dict:
     # łączniki typograficzne jak zwykły "-": Nemotron pisze „7‑dniowy” z łącznikiem niełamiącym (U+2011)
     text = re.sub("[‐-–]", "-", result["answer"])
     missing = [pattern for pattern in case.get("must", []) if not re.search(pattern, text, re.IGNORECASE)]
-    cites_expected = first_hit(cited, case["expected"]) is not None
+    cites_expected = all(first_hit(cited, group) for group in page_groups(case))
     # strony spoza oczekiwanych nie muszą być błędem, ale często oznaczają zdania nie na temat
     extra = [page for source, page in cited if first_hit([(source, page)], case["expected"]) is None]
     # numer w nawiasie, który nie wskazuje żadnego fragmentu, np. [67] (numer punktu OWU) albo [F9]
@@ -81,18 +96,26 @@ def check_answer(case: dict, result: dict) -> dict:
 
 def evaluate_search(conn: psycopg.Connection, cases: list[dict]) -> None:
     vectors, tokens = embed_texts([case["question"] for case in cases])
-    ranks = []
+    single, multi = [], []
     for case, vector in zip(cases, vectors):
         results = search(conn, vector)
-        rank = first_hit(results, case["expected"])
-        ranks.append(rank)
+        ranks = [first_hit(results, group) for group in page_groups(case)]
+        if len(ranks) == 1:
+            single += ranks
+            status = f"OK  poz. {ranks[0]}" if ranks[0] else "BRAK      "
+        else:
+            multi.append(ranks)
+            status = f"{'OK ' if all(ranks) else 'BRAK'} {sum(map(bool, ranks))}/{len(ranks)} rozdz."
         found = ", ".join(f"{source[:10]} {page}" for source, page, *_ in results)
-        status = f"OK  poz. {rank}" if rank else "BRAK      "
         print(f"{status} | {case['question']}\n           znalezione: {found}")
-    found = [rank for rank in ranks if rank]
+    found = [rank for rank in single if rank]
     # MRR: średnia z 1/pozycja (0, gdy brak); rośnie, gdy właściwa strona przesuwa się wyżej
-    mrr = sum(1 / rank for rank in found) / len(cases)
-    print(f"\nhit@1: {found.count(1)}/{len(cases)}, hit@{TOP_K}: {len(found)}/{len(cases)}, MRR: {mrr:.2f}, tokeny pytań: {tokens}")
+    mrr = sum(1 / rank for rank in found) / len(single)
+    print(f"\nhit@1: {found.count(1)}/{len(single)}, hit@{TOP_K}: {len(found)}/{len(single)}, MRR: {mrr:.2f}, tokeny pytań: {tokens}")
+    print(
+        f"pytania łączące rozdziały, wszystkie potrzebne strony w top {TOP_K}: {sum(map(all, multi))}/{len(multi)}"
+        f" (grup stron: {sum(map(bool, sum(multi, [])))}/{len(sum(multi, []))})"
+    )
 
 
 def judge(question: str, result: dict, ask=chat) -> dict:
@@ -156,7 +179,9 @@ def evaluate_answers(
             if check["missing"]:
                 details.append("brak faktów: " + "; ".join(check["missing"]))
             if not check["cites_expected"] and not check["refused"]:
-                details.append("nie cytuje oczekiwanej strony")
+                cited = [(s["source"], s["page"]) for s in result["sources"]]
+                lacking = ["/".join(str(page) for _, page in group) for group in page_groups(case) if not first_hit(cited, group)]
+                details.append("nie cytuje oczekiwanej strony: " + ", ".join(lacking))
             if check["bad"]:
                 details.append("błędne oznaczenia: " + " ".join(check["bad"]))
         # sędzia ocenia każdą odpowiedź, która nie jest odmową, także na pytanie spoza OWU
@@ -180,10 +205,12 @@ def evaluate_answers(
     answered = [(case, check) for case, check in checks if check]
     inside = [check for case, check in answered if case["expected"]]
     outside = [check for case, check in answered if not case["expected"]]
+    multi = [check for case, check in answered if len(page_groups(case)) > 1]
     print(
         f"\nOdpowiedzi poprawne: {sum(c['ok'] for _, c in answered)}/{len(answered)}"
         f" (z zapisu: {reused}, błędy API: {len(checks) - len(answered)})"
         f"\n  pytania z odpowiedzią w OWU: {sum(c['ok'] for c in inside)}/{len(inside)}"
+        f", w tym łączące rozdziały: {sum(c['ok'] for c in multi)}/{len(multi)}"
         f", w tym niepotrzebne odmowy: {sum(c['refused'] for c in inside)}"
         f", z wszystkimi faktami: {sum(not c['missing'] for c in inside)}"
         f", cytuje oczekiwaną stronę: {sum(c['cites_expected'] for c in inside)}"
@@ -205,7 +232,7 @@ def evaluate_answers(
 
 
 def main() -> None:
-    cases = json.loads(QUESTIONS.read_text(encoding="utf-8"))
+    cases = load_cases()
     args = sys.argv[1:]
     with psycopg.connect(DATABASE_URL) as conn:
         evaluate_search(conn, [case for case in cases if case["expected"]])

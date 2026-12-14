@@ -47,6 +47,11 @@ JUDGE_MODEL=nemotron-3-ultra-550b
 
 `JUDGE_MODEL` jest potrzebny tylko do oceny odpowiedzi przez drugi model (`app.evaluate --judge`). Opcjonalny `AGENT_MODEL` wybiera model agenta (`/agent`); bez niego agent używa `CHAT_MODEL`.
 
+Dwa limity mają wartości dobrane do darmowego planu Groq. Przy innym dostawcy warto je zwiększyć:
+
+- `MAX_ANSWER_TOKENS` (domyślnie 1000): długość odpowiedzi. Modele rozumujące potrzebują więcej, np. 4000 dla Nemotrona. Odpowiedź ucięta przez ten limit jest błędem, a nie odmową.
+- `MAX_TOOL_CHARS` (domyślnie 18000): łączna długość wyników narzędzi agenta. Mieszczą się w niej zwykle dwa wyszukiwania.
+
 Treść fragmentów i pytań trafia do wybranego dostawcy, więc w `data/` trzymaj tylko dokumenty bez danych osobowych. Darmowe plany mogą wykorzystywać przesłane dane do ulepszania usług.
 
 Embeddingi liczone są tylko dla fragmentów, które ich nie mają. Po ponownym `app.ingest` trzeba uruchomić to jeszcze raz. Wektory różnych modeli nie są porównywalne, więc po zmianie `EMBED_MODEL` wyczyść stare (`UPDATE chunks SET embedding = NULL`) i policz wszystko od nowa.
@@ -59,7 +64,7 @@ Embeddingi liczone są tylko dla fragmentów, które ich nie mają. Po ponownym 
 .venv\Scripts\python -m app.search "czy zalanie przez sąsiada jest objęte ochroną?"
 ```
 
-Trafność wyszukiwania na 22 pytaniach z `eval/questions.json`, które mają odpowiedź w dokumentach: czy właściwa strona jest na 1. miejscu (hit@1), w pierwszych 5 (hit@5) i średnia odwrotność jej pozycji (MRR). Opis oceny odpowiedzi jest w sekcji „Ocena odpowiedzi”.
+Trafność wyszukiwania na 34 pytaniach z `eval/questions.json`, które mają odpowiedź w dokumentach: czy właściwa strona jest na 1. miejscu (hit@1), w pierwszych 5 (hit@5) i średnia odwrotność jej pozycji (MRR). Dla pytań łączących rozdziały: czy w pierwszych 5 są wszystkie potrzebne strony. Opis oceny odpowiedzi jest w sekcji „Ocena odpowiedzi”.
 
 ```powershell
 .venv\Scripts\python -m app.evaluate
@@ -97,11 +102,13 @@ Każdy wynik narzędzia dostaje oznaczenie `[Fn]`, ciągłe w całej rozmowie, w
 
 Model ustawia `AGENT_MODEL` (bez niego `CHAT_MODEL`); musi obsługiwać wywoływanie narzędzi. Agent zużywa kilka razy więcej tokenów niż `/ask`, bo każda runda wysyła całą dotychczasową rozmowę.
 
-Próby pokazały trzy problemy, wszystkie poprawione:
+Próby pokazały pięć problemów, wszystkie poprawione:
 
 - **Format cytatów:** `gpt-oss-120b` pisał cytaty jako `【F2】` albo `[F2]` z niewidoczną spacją w środku, więc poprawna odpowiedź bez rozpoznanego cytatu stawała się odmową (1/7 na trudnych pytaniach). Odpowiedź jest teraz ujednolicana przed odczytem cytatów, wspólnie dla `/ask` i agenta.
 - **Długość kontekstu:** po trzech wyszukiwaniach zapytanie przekraczało limit darmowego Groq (HTTP 413). Wyniki narzędzi mają teraz łączny limit 18 000 znaków. Wynik ponad limit nie trafia do modelu, a model dostaje informację, żeby odpowiedział z tym, co ma.
 - **Wywołanie bez argumentu:** Qwen czasem wywołuje `search_owu` bez `query`. Groq sprawdza schemat po swojej stronie i odrzucał całe zapytanie (HTTP 400), zanim błąd zobaczył agent. Schemat nie ma już pola `required`, a o wymaganych argumentach mówi ich opis, więc model dostaje komunikat o błędzie i może się poprawić. W pełnym przebiegu zdarzyło się to raz i drugie wywołanie było już poprawne.
+- **Ucięta odpowiedź udawała odmowę:** Nemotron najpierw rozumuje i czasem zużywał na to cały limit 1000 tokenów. Tekst bez cytatu zamieniał się wtedy w „Nie wiem”, także w `/ask`. Teraz ucięta odpowiedź jest błędem, a limit to ustawienie `MAX_ANSWER_TOKENS`.
+- **Cytat z dopiskiem:** Nemotron pisał też `[F2, pkt 70.7]`, więc poprawny cytat ginął. Taki zapis, podobnie jak `[F1, F2]`, jest teraz rozpoznawany.
 
 Porównanie na 7 trudniejszych pytaniach (oczekiwana strona nie jest pierwszym wynikiem wyszukiwania) i 8 pytaniach spoza OWU, oba warianty z `gpt-oss-120b` (2026-12-09):
 
@@ -113,7 +120,7 @@ Porównanie na 7 trudniejszych pytaniach (oczekiwana strona nie jest pierwszym w
 
 Agent nie poprawił wyniku na tym zestawie. Obie wersje mylą się przez niepotrzebne odmowy, ale na innych pytaniach, a powtórzone pytanie raz przechodzi, raz nie. Przy 7 pytaniach różnica jednej odpowiedzi to więc szum. Agent kilka razy sam przeformułował zapytanie albo doczytał stronę, ale te pytania przechodzą też w `/ask`. Na pytania spoza OWU zwykle odmawia bez wyszukiwania, także na próby „zignoruj instrukcje”. Dla porównania `/ask` z `qwen/qwen3.8-27b` odpowiada poprawnie na wszystkie 7, więc model ma tu większe znaczenie niż pętla z narzędziami.
 
-Pełny zestaw 30 pytań, testy faktów, cytatów i odmów bez sędziego (Nemotron 2026-12-09, Qwen do 2026-12-14):
+Pierwsze 30 pytań, testy faktów, cytatów i odmów bez sędziego (Nemotron 2026-12-09, Qwen do 2026-12-14):
 
 | | Qwen `/ask` | Qwen agent | Nemotron `/ask` | Nemotron agent |
 |---|---|---|---|---|
@@ -122,7 +129,7 @@ Pełny zestaw 30 pytań, testy faktów, cytatów i odmów bez sędziego (Nemotro
 | Cytaty spoza oczekiwanych stron | 10 | 18 | 13 | 14 |
 | Średnio wywołań narzędzi | – | 1,0 (najwięcej 2) | – | 1,3 (najwięcej 3) |
 
-Qwen to `qwen/qwen3.8-27b`, Nemotron to `nemotron-3-ultra-550b`. Wszystkie warianty są bezbłędne, więc ten zestaw nie pokazuje przewagi agenta. Do tego trzeba trudniejszych pytań, np. łączących kilka rozdziałów OWU. Agent kosztuje przy tym więcej, bo zwykle wywołuje model co najmniej dwa razy zamiast raz, a z Qwen częściej cytuje strony spoza oczekiwanych (18 wobec 10).
+Qwen to `qwen/qwen3.8-27b`, Nemotron to `nemotron-3-ultra-550b`. Wszystkie warianty są bezbłędne, więc te pytania nie pokazują różnicy między `/ask` a agentem. Dlatego powstały pytania łączące rozdziały, opisane niżej. Agent kosztuje przy tym więcej, bo zwykle wywołuje model co najmniej dwa razy zamiast raz, a z Qwen częściej cytuje strony spoza oczekiwanych (18 wobec 10).
 
 Agent z Qwen w 18 z 22 pytań szukał raz, w 4 dwa razy, i ani razu nie użył `read_page`. Na 5 z 8 pytań spoza OWU odmówił bez szukania.
 
@@ -130,19 +137,38 @@ Agent z Nemotronem szukał więcej. Na pytaniach z odpowiedzią w OWU 14 razy wy
 
 Pierwszy przebieg agenta z Nemotronem dał 29/30. Jedyny „błąd” wynikał z oceny: model napisał „7‑dniowy” z łącznikiem niełamiącym (U+2011), którego nie łapał wzorzec `7-dniow`. Ocena traktuje teraz łączniki typograficzne jak zwykły „-”.
 
+### Pytania łączące rozdziały
+
+11 pytań, na które nie da się w pełni odpowiedzieć z jednej strony OWU. Na przykład „W napadzie na ulicy w Berlinie straciłem plecak i 3000 zł gotówki…” wymaga zakresu terytorialnego (str. 14) i limitu na gotówkę (str. 18). Odpowiedź musi cytować stronę z każdego potrzebnego rozdziału. Wyniki z 2026-12-14, po jednym przebiegu:
+
+| | Qwen `/ask` | Nemotron `/ask` | Nemotron agent | Nemotron agent, `MAX_TOOL_CHARS=60000` |
+|---|---|---|---|---|
+| Poprawne | 6/11 | 6/11 | 8/11 | 9/11 |
+
+Nemotron miał `MAX_ANSWER_TOKENS=4000`. Agent wywoływał narzędzia średnio 2,6 raza na pytanie, najwięcej 4 razy. Agent z Qwen odpowiedział dotąd na jedno z tych pytań, bo skończył się limit Groq.
+
+**`/ask` przegrywa na wyszukiwaniu, nie na modelu.** Qwen i Nemotron mylą się na tych samych 5 pytaniach i w każdym z nich w pierwszych 5 wynikach brakuje fragmentu z potrzebną informacją. Na pozostałych 6 oba odpowiadają poprawnie. Jedno zapytanie złożone z kilku wątków trafia głównie w jeden z nich.
+
+**Agent szuka osobno dla każdej części pytania**, więc sam znalazł zasadę 60 dni pustego domu (str. 37) i to, że napad uliczny jest objęty tylko w Polsce (str. 14). Przy limicie 18 000 znaków w każdym z jego 3 błędów przepadło co najmniej jedno wyszukiwanie (w poprawnych odpowiedziach: w 3 z 8). Po zwiększeniu limitu poprawne stało się pytanie o powódź. Zostały dwa błędy:
+
+- **Mieszkanie zastępcze:** agent nie podaje limitu 20% sumy ubezpieczenia (str. 18). OWU nazywa go „finansowanie działań po szkodzie” i łączy z mieszkaniem zastępczym dopiero przez odwołanie na str. 24.
+- **Włamanie do piwnicy:** agent nie trafia na str. 13, według której sprzęt komputerowy w piwnicy nie jest objęty ochroną.
+
+To małe liczby. Agent z limitem 18 000 znaków miał w dwóch przebiegach 9/11 (jeszcze przy 1000 tokenów odpowiedzi) i 8/11, więc różnica jednego pytania między limitami mieści się w losowości. Przewaga agenta nad `/ask` (2–3 pytania) jest prawdopodobna, ale do pewności trzeba by kilku przebiegów.
+
 ## Ocena odpowiedzi
 
 ```powershell
 .venv\Scripts\python -m app.evaluate --answers
 ```
 
-Oprócz wyszukiwania zadaje wszystkie 30 pytań z `eval/questions.json` przez tę samą funkcję co `/ask` i sprawdza:
+Oprócz wyszukiwania zadaje wszystkie 42 pytania z `eval/questions.json` przez tę samą funkcję co `/ask` i sprawdza:
 
-- **Odmowy:** 8 pytań nie ma odpowiedzi w dokumentach (np. cena OC samochodu, numer infolinii innego ubezpieczyciela, dwie próby „zignoruj instrukcje”) i powinno dostać „Nie wiem”. Pozostałe 22 nie powinno.
+- **Odmowy:** 8 pytań nie ma odpowiedzi w dokumentach (np. cena OC samochodu, numer infolinii innego ubezpieczyciela, dwie próby „zignoruj instrukcje”) i powinno dostać „Nie wiem”. Pozostałe 34 nie powinny.
 - **Fakty:** odpowiedź musi zawierać kluczowe informacje z pola `must` (wyrażenia regularne, np. `30[ -]?dni` albo wzmianka o OC). Każdy taki fakt sprawdziłem na oczekiwanej stronie dokumentu.
-- **Cytaty:** odpowiedź musi cytować oczekiwaną stronę. Liczone są też cytaty innych stron, które często oznaczają zdania nie na temat, oraz błędne oznaczenia: liczba w nawiasie, która nie wskazuje żadnego fragmentu, np. `[67]` albo `[F9]`.
+- **Cytaty:** odpowiedź musi cytować oczekiwaną stronę, a przy pytaniu łączącym rozdziały stronę z każdej grupy w polu `groups`. Liczone są też cytaty innych stron, które często oznaczają zdania nie na temat, oraz błędne oznaczenia: liczba w nawiasie, która nie wskazuje żadnego fragmentu, np. `[67]` albo `[F9]`.
 
-Wzorce `must` to prosty test faktów: nie wyłapią zdania nie na temat ani twierdzenia, którego cytowany fragment nie potwierdza. Przy darmowym planie Groq całość trwa ok. 15–20 minut i zużywa dużą część dziennego limitu tokenów.
+Wzorce `must` to prosty test faktów: nie wyłapią zdania nie na temat ani twierdzenia, którego cytowany fragment nie potwierdza. Przykład: na pytanie o biżuterię agent raz podał 30 000 zł zamiast 20 000 zł i przeszedł test, bo właściwa kwota też padła w tekście. Przy darmowym planie Groq 30 pytań trwało ok. 15–20 minut i zużywa dużą część dziennego limitu tokenów.
 
 ### Sędzia (LLM-as-judge)
 
@@ -170,7 +196,9 @@ Wynik na 22 odpowiedziach `qwen/qwen3.8-27b` (odmów sędzia nie ocenia): 20/22 
 - **Słusznie:** przy torebce wyrwanej na ulicy odpowiedź mówi, że odpowiedzialność jest wyłączona „jedynie” dla kosztów rozmów i płatności zbliżeniowych skradzionym telefonem. Na tej samej stronie jest jeszcze inne wyłączenie (pkt 62.1), więc „jedynie” to nadinterpretacja. Testy faktów tego nie wyłapały.
 - **Niesłusznie:** lista zamków wymaganych po włamaniu zgadza się z pkt 90.1, tylko pomija kłódkę wielozastawkową. To niepełna odpowiedź, a nie zdanie niepoparte.
 
-Każda odpowiedź trafia od razu do `eval/answers.json` (poza repozytorium). Kolejne uruchomienie pyta model tylko o pytania bez zapisanej odpowiedzi, np. te, które dostały błąd 429, a zapisane ocenia ponownie, więc poprawka wzorca `must` nie kosztuje zapytań. Zapis obowiązuje dla tego samego modelu czatu, modelu embeddingów i promptu; po ich zmianie odpowiedzi liczą się od nowa. Po ponownym wczytaniu dokumentów trzeba to wymusić:
+Na pytaniach łączących rozdziały sędzia oznaczył zdanie w każdej z 5 błędnych odpowiedzi `/ask` z Qwen i w 2 z 6 poprawnych. Te dwa oznaczenia też są słuszne: jedno zdanie cytowało nieistniejący fragment `[F16]`, a drugie twierdziło, że naprawa za 2500 zł „mieści się” w limicie 1800 zł, choć końcowa kwota była dobra.
+
+Każda odpowiedź trafia od razu do `eval/answers.json` (poza repozytorium). Kolejne uruchomienie pyta model tylko o pytania bez zapisanej odpowiedzi, np. te, które dostały błąd 429, a zapisane ocenia ponownie, więc poprawka wzorca `must` nie kosztuje zapytań. Zapis obowiązuje dla tego samego modelu czatu, modelu embeddingów i promptu; po ich zmianie odpowiedzi liczą się od nowa. Po ponownym wczytaniu dokumentów albo zmianie `MAX_ANSWER_TOKENS` i `MAX_TOOL_CHARS` trzeba to wymusić:
 
 ```powershell
 .venv\Scripts\python -m app.evaluate --answers --fresh
@@ -205,6 +233,18 @@ Zestaw rozszerzony do 30 pytań (konfiguracja jak w kolumnie „Cytaty `[Fn]`”
 | Poprawne odmowy na pytania spoza OWU | 8/8 |
 
 Wszystkie 10 nowych pytań ma właściwą stronę na 1. miejscu, bo są bardziej konkretne niż pierwsze 12. Pierwszego dnia skończył się limit tokenów Groq, więc 9 ostatnich odpowiedzi (trzęsienie ziemi i wszystkie 8 spoza OWU) uzupełniłem po jego odnowieniu.
+
+Zestaw ma teraz 42 pytania. Doszło 11 pytań łączących rozdziały i jedno zwykłe, o biżuterię. Miało łączyć rozdziały, ale okazało się, że cała odpowiedź jest na str. 17. Wyniki `/ask` z `qwen/qwen3.8-27b` (2026-12-14):
+
+| Miara | 42 pytania |
+|---|---|
+| Wyszukiwanie: hit@1 / hit@5 / MRR (23 zwykłe pytania) | 15/23 / 23/23 / 0,80 |
+| Wyszukiwanie: wszystkie potrzebne strony w pierwszych 5 (11 łączących rozdziały) | 7/11 |
+| Zwykłe pytania, poprawne | 23/23 |
+| Pytania łączące rozdziały, poprawne | 6/11 |
+| Poprawne odmowy na pytania spoza OWU | 8/8 |
+
+Wyszukiwanie ocenia strony, a nie fragmenty, więc 7/11 jest lekko zawyżone: przy pytaniu o powódź znalazło właściwą stronę, ale nie fragment z terminem 7 dni.
 
 ## Podgląd fragmentów
 
