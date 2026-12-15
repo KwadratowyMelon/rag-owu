@@ -12,7 +12,7 @@ DEFAULTS = {
     # limit długości odpowiedzi: koszt, a w darmowych planach także rezerwacja limitu tokenów na minutę
     "MAX_ANSWER_TOKENS": "1000",
     # agent, łączna długość wyników narzędzi, ok. 6000 tokenów: darmowy Groq odrzuca zapytania powyżej
-    # ok. 8000 tokenów (HTTP 413). Jedno wyszukiwanie to do ok. 10 000 znaków, więc mieszczą się zwykle dwa
+    # ok. 8000 tokenów (HTTP 413). Jedno wywołanie narzędzia dostaje najwyżej połowę, więc mieszczą się co najmniej dwa
     "MAX_TOOL_CHARS": "18000",
 }
 

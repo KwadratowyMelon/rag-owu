@@ -125,7 +125,10 @@ def run(conn: psycopg.Connection, question: str, embed: Callable = embed_texts, 
             except ValueError:
                 args = {}
             steps.append({"tool": name, "args": args})
-            output = run_tool(conn, name, args, fragments, embed, MAX_TOOL_CHARS - used)
+            # jedno wywołanie zajmuje najwyżej połowę limitu: inaczej pierwsze wyszukiwanie (ok. 11 000 znaków)
+            # zostawiało za mało miejsca na szukanie kolejnej części pytania
+            room = min(MAX_TOOL_CHARS // 2, MAX_TOOL_CHARS - used)
+            output = run_tool(conn, name, args, fragments, embed, room)
             used += len(output)
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": output})
     else:  # limit rund: bez tej wiadomości model chce szukać dalej i zwraca pustą odpowiedź

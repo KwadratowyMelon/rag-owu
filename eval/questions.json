@@ -55,7 +55,7 @@
   {"question": "Zepsuła się moja trzyletnia pralka, którą kupiłem nową za 3000 zł. Naprawa kosztuje 2500 zł. Czy assistance zapłaci całość?", "groups": [[["Przewodnik", 22]], [["Przewodnik", 16]]],
    "must": ["1[\\s.]?800"]},
   {"question": "Powódź zalała mi dom 40 dni po zawarciu pierwszej umowy z ochroną od powodzi. Czy ochrona już działa, do kiedy muszę zgłosić szkodę i kiedy dostanę pieniądze?", "groups": [[["Przewodnik", 59], ["Przewodnik", 20], ["Informacje", 2]], [["Przewodnik", 46], ["Informacje", 2]], [["Przewodnik", 51], ["Przewodnik", 52]]],
-   "must": ["7[ -]?dni", "30[ -]?dni"]},
+   "must": ["7[ -]?dni", "30[ -]?dni od[^.]{0,40}(otrzyma|zgłosz|zawiadom)|wypła[^.]{0,80}30[ -]?dni|30[ -]?dni[^.]{0,80}wypła"]},
   {"question": "Po pożarze nie da się mieszkać w moim mieszkaniu, ubezpieczonym na 400 000 zł. Jak długo i do jakiej kwoty pokryjecie wynajem mieszkania zastępczego?", "groups": [[["Przewodnik", 25]], [["Przewodnik", 18]]],
    "must": ["90[ -]?dni", "20\\s?%|20 proc|80[\\s.]?000|80 tys"]},
   {"question": "Przeprowadzam się i chcę, żeby moje rzeczy w nowym mieszkaniu były chronione także od kradzieży z włamaniem. Kiedy muszę to zgłosić i jakie zabezpieczenia drzwi są tam wymagane?", "groups": [[["Przewodnik", 25]], [["Przewodnik", 42]]],

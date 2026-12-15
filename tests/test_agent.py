@@ -73,9 +73,10 @@ def test_agent_refuses_without_citation(conn):
 
 def test_agent_skips_tool_output_over_budget(conn, monkeypatch):
     add_pages(conn)
-    monkeypatch.setattr(agent, "MAX_TOOL_CHARS", 100)
+    # oba fragmenty to ok. 110 znaków: mieszczą się w limicie, ale nie w połowie, którą dostaje jedno wywołanie
+    monkeypatch.setattr(agent, "MAX_TOOL_CHARS", 150)
     replies = [
-        {"tool_calls": [call("c1", "read_page", source="t.pdf", page=31), call("c2", "read_page", source="t.pdf", page=30)]},
+        {"tool_calls": [call("c1", "search_owu", query="pies"), call("c2", "read_page", source="t.pdf", page=30)]},
         {"content": "Odpowiedź [F1][F2]."},
     ]
     seen = []
@@ -87,7 +88,8 @@ def test_agent_skips_tool_output_over_budget(conn, monkeypatch):
     result = agent.run(conn, "czy pies?", fake_embed, fake_ask)
 
     outputs = [m["content"] for m in seen[-1] if m["role"] == "tool"]
-    assert outputs[0].startswith("[F1] t.pdf, str. 31") and outputs[1] == agent.OVER_BUDGET
+    assert outputs[0] == f"[F1] t.pdf, str. 31\n• 70.7. posiadania zwierząt domowych\n\n{agent.OVER_BUDGET}"
+    assert outputs[1] == agent.OVER_BUDGET  # łączny limit też obowiązuje
     assert [s["id"] for s in result["sources"]] == [1]  # [F2] nie istnieje, bo model go nie dostał
 
 

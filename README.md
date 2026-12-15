@@ -50,7 +50,7 @@ JUDGE_MODEL=nemotron-3-ultra-550b
 Dwa limity mają wartości dobrane do darmowego planu Groq. Przy innym dostawcy warto je zwiększyć:
 
 - `MAX_ANSWER_TOKENS` (domyślnie 1000): długość odpowiedzi. Modele rozumujące potrzebują więcej, np. 4000 dla Nemotrona. Odpowiedź ucięta przez ten limit jest błędem, a nie odmową.
-- `MAX_TOOL_CHARS` (domyślnie 18000): łączna długość wyników narzędzi agenta. Mieszczą się w niej zwykle dwa wyszukiwania.
+- `MAX_TOOL_CHARS` (domyślnie 18000): łączna długość wyników narzędzi agenta. Jedno wywołanie narzędzia dostaje najwyżej połowę, więc mieszczą się co najmniej dwa wyszukiwania.
 
 Treść fragmentów i pytań trafia do wybranego dostawcy, więc w `data/` trzymaj tylko dokumenty bez danych osobowych. Darmowe plany mogą wykorzystywać przesłane dane do ulepszania usług.
 
@@ -179,7 +179,7 @@ Ponowne wczytanie dokumentów zużyło dzienny limit darmowego `gemini-embedding
 W `/ask` znów brakuje odpowiedzi na pytanie o włamanie do piwnicy (błąd API). Wynik agenta ogółem mieści się w losowości wcześniejszych przebiegów (9, 7, 8 z 11), ale zmienił się rozkład błędów:
 
 - **Mieszkanie zastępcze:** agent odpowiada poprawnie we wszystkich 4 przebiegach po poprawce. Szuka najpierw mieszkania, a potem numeru punktu z odwołania, np. „30.2 limit finansowania działań po szkodzie”. `/ask` nadal się tu myli: widzi odwołanie, ale nie może go wyszukać, więc pisze, że treści pkt 30.2 brakuje we fragmentach.
-- **Powódź:** błędna we wszystkich 4 przebiegach. W 2 odpowiedź ma oba wymagane terminy (7 dni na zgłoszenie, 30 dni na wypłatę), ale nie cytuje strony o terminie wypłaty (str. 51–52), więc ocena jej nie zalicza. W pozostałych 2 brakuje 7 dni.
+- **Powódź:** błędna we wszystkich 4 przebiegach. W 2 agent napisał, że w dokumentach brakuje terminu wypłaty, w pozostałych 2 brakuje terminu 7 dni na zgłoszenie. Przyczynę i poprawkę opisuje następna sekcja.
 - Pozostałe błędy to te same pytania co wcześniej: włamanie do piwnicy (żaden przebieg), pralka (2 przebiegi), pusty dom i Berlin (po jednym).
 
 Na pozostałych 30 pytaniach z tą samą bazą `/ask` i agent mają po 29/30. `/ask` odmówił przy deszczu przez uchylone okno, bo `gemini-embedding-2` nie znajduje tej strony w pierwszych 5 wynikach. Agent raz podał numer infolinii z dokumentów Allianz jako numer PZU. W 6 powtórzeniach tego pytania, po 3 na każdym modelu embeddingów, odmówił, więc to rzadki błąd, a nie skutek poprawki.
@@ -188,7 +188,41 @@ Co nadal nie działa:
 
 - **Włamanie do piwnicy:** agent nie trafia na str. 13, według której sprzęt komputerowy w piwnicy nie jest objęty ochroną, i zwykle obiecuje odszkodowanie za laptopa.
 - **Za wczesne zakończenie szukania:** raz agent po jednym wyszukiwaniu odpowiedział, że napad w Berlinie jest objęty ochroną, bo nie sprawdził zakresu terytorialnego.
-- **Cytowanie wszystkich potrzebnych stron:** przy pytaniu o powódź agent zna termin wypłaty, ale nie cytuje strony, z której go wziął.
+
+#### Limit wyników na jedno wywołanie (2026-12-15)
+
+Odtworzenie kroków agenta pokazało przyczynę błędu przy powodzi. Pierwsze wyszukiwanie, o karencję, zajmowało ok. 11 400 z 18 000 znaków, także dlatego, że fragmenty mają teraz początek sekcji. Z drugiego wyszukiwania mieściły się 3–4 fragmenty, a strona z terminem zgłoszenia (str. 46) była dopiero na 5. miejscu. Kolejne wyszukiwania, o termin wypłaty, nie zwracały już nic. Teraz jedno wywołanie narzędzia dostaje najwyżej połowę limitu. Pierwsze wyszukiwanie pokazuje wtedy 3 fragmenty, a przy tych samych krokach agenta mieszczą się str. 46, 51 i 52.
+
+Ocena też była za łagodna: wzorzec „30 dni” łapał 30 dni karencji, więc dwie odpowiedzi bez terminu wypłaty miały „wszystkie fakty”. Wzorzec wymaga teraz 30 dni w zdaniu o wypłacie albo liczonych od otrzymania zgłoszenia. Wcześniejsze przebiegi mają po tej zmianie te same oceny.
+
+Wynik z `nemotron-3-ultra-550b`, `MAX_ANSWER_TOKENS=4000`, `gemini-embedding-001` jak w aplikacji, limit domyślny 18 000 znaków. „Przed” to przebiegi z poprzedniej sekcji: 3 na `gemini-embedding-2` i 1 na `gemini-embedding-001`.
+
+| | przed poprawką | po poprawce |
+|---|---|---|
+| pytanie o powódź | 0 z 4 | 7 z 7 (4 osobne próby i 3 przebiegi pytań łączących) |
+| pytania łączące rozdziały, agent | 7, 8, 9, 8 z 11 | 10, 10, 10 z 11 |
+| pozostałe 30 pytań, agent | 29/30 | 30/30, w tym 8/8 odmów |
+
+Po poprawce agent myli się tylko na włamaniu do piwnicy, którego żaden wariant dotąd nie rozwiązał. Wywołuje średnio 2,2–2,5 narzędzia na pytanie łączące rozdziały i 1,4 na pozostałe.
+
+Pytanie o powódź z `gpt-oss-120b` (Groq), na zmianę wersja sprzed poprawki i po niej:
+
+| Wersja | Poprawne |
+|---|---|
+| przed poprawką | 1 z 2, trzecia próba: błąd limitu Groq |
+| po poprawce | 3 z 4 |
+
+W błędnej odpowiedzi sprzed poprawki agent szukał 4 razy i odmówił, ale limit nie miał tu znaczenia: wyniki zajęły 14 400 znaków, a żadne zapytanie nie zwróciło str. 46. Ta próba nie pokazuje więc, czy poprawka pomaga. Błędna odpowiedź po poprawce cytuje wszystkie potrzebne strony, ale oceniał ją jeszcze zbyt ścisły wzorzec, który wymagał słowa „od” po „30 dni”, i nie zapisałem jej treści. To za mało prób na wniosek: darmowy Groq daje ok. 200 tys. tokenów na dobę, a jedno pytanie agenta zużywa ok. 20 tys.
+
+Ten sam przypadek z Claude Haiku 5.5. Darmowe limity gpt-oss i Nemotrona były wyczerpane, a projekt nie ma klucza API Anthropic, więc Haiku odpowiadał jako subagent Claude Code. Dostał ten sam prompt systemowy co agent, a narzędzia wywoływał przez skrypt z tą samą funkcją `run_tool` i tym samym limitem. To nie jest aplikacja z innym modelem: Claude Code dodaje własny prompt, a skrypt liczy pojedyncze wywołania zamiast rund. Obie wersje działały jednak na tym samym modelu, a subagent nie wiedział, którą dostał.
+
+| Wersja | `MAX_TOOL_CHARS` | Poprawne |
+|---|---|---|
+| przed poprawką | 18 000 | 3 z 4 |
+| po poprawce | 18 000 | 3 z 4 |
+| po poprawce | 30 000 | 4 z 4 |
+
+U Haiku podział limitu na połowy niczego nie zmienił, bo ten model inaczej układa zapytania. U Nemotrona str. 46 była w drugim wyszukiwaniu na 5. miejscu i ucinał ją limit tego jednego wywołania. Haiku dostawał ją w drugim albo trzecim wyszukiwaniu w obu wersjach, a błędy Haiku, po jednym w każdej wersji, mają inną, wspólną przyczynę. Dwa pierwsze wyszukiwania zajęły ok. 16 300 znaków i nie zwróciły str. 46. Trzecie zwracało ją na 2. miejscu, ale zostało ok. 1 800 znaków, a jej fragment ma ok. 1 900. Ogranicza więc łączny limit, a nie jego podział. Z limitem 30 000 znaków str. 46 dostał każdy przebieg, a jeden potrzebował 4 wywołań i 23 000 znaków. Podobnie było z Nemotronem przed tą poprawką: 3 z 3 przy 60 000 znaków i 1 z 3 przy 18 000. Domyślne 18 000 zostaje, bo powyżej darmowy Groq odrzuca zapytania. Z modelem bez takiego limitu warto ustawić `MAX_TOOL_CHARS=30000`.
 
 ## Ocena odpowiedzi
 
