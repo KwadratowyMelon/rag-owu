@@ -1,5 +1,6 @@
 import psycopg
 
+from app import ingest
 from app.config import DATABASE_URL
 from app.ingest import SCHEMA, clean_text, ingest_file, split_text
 
@@ -73,7 +74,8 @@ def test_ingest_file(tmp_path):
     assert rows == [(1, "Zakres ochrony obejmuje pozar"), (3, "Wylaczenia")]
 
 
-def test_ingest_file_adds_section_title(tmp_path):
+def test_ingest_file_adds_section_opening(tmp_path, monkeypatch):
+    monkeypatch.setattr(ingest, "SECTION_CHARS", 20)
     path = tmp_path / "test-sekcje.pdf"
     pages = [("Pozar", "Obejmujemy ogien i dym"), "70.7. posiadania psa", ("Wstep do rozdzialu.", "dalej")]
     path.write_bytes(make_pdf(pages))
@@ -88,6 +90,6 @@ def test_ingest_file_adds_section_title(tmp_path):
 
     assert rows == [
         ("", "Pozar Obejmujemy ogien i dym"),  # fragment zaczyna się od tytułu
-        ("Pozar", "70.7. posiadania psa"),  # tytuł z poprzedniej strony
-        ("Pozar", "Wstep do rozdzialu. dalej"),  # zdanie z kropką to nie tytuł
+        ("Pozar Obejmujemy […]", "70.7. posiadania psa"),  # początek sekcji z poprzedniej strony
+        ("Pozar Obejmujemy […]", "Wstep do rozdzialu. dalej"),  # zdanie z kropką to nie tytuł
     ]

@@ -25,7 +25,7 @@ Publiczne pliki OWU w `data/` (poza repozytorium). Wczytanie do bazy:
 .venv\Scripts\python -m app.ingest
 ```
 
-Tekst jest czyszczony i dzielony na fragmenty po ok. 2000 znaków z zakładką 300, osobno dla każdej strony. Każdy fragment dostaje tytuł sekcji, w której się zaczyna (tekst czcionką co najmniej 1,5 raza większą niż tekst główny, np. „OC w życiu prywatnym”), bo strona często zaczyna się w środku wyliczenia. Model widzi ten tytuł nad treścią fragmentu, ale embedding liczony jest bez niego: wersja z tytułem w embeddingu pogorszyła wyszukiwanie (MRR 0,65 → 0,56), bo fragmenty jednej sekcji stały się do siebie zbyt podobne i pytanie o OC w USA przestało trafiać na stronę 14. Ponowne uruchomienie zastępuje fragmenty tych samych plików. Skany bez warstwy tekstowej są zgłaszane i pomijane.
+Tekst jest czyszczony i dzielony na fragmenty po ok. 2000 znaków z zakładką 300, osobno dla każdej strony. Każdy fragment dostaje początek sekcji, w której się zaczyna: jej tytuł (tekst czcionką co najmniej 1,5 raza większą niż tekst główny, np. „OC w życiu prywatnym”) i ok. 400 pierwszych znaków. Strona często zaczyna się w środku wyliczenia, a warunki całego wyliczenia, np. odwołanie do limitu w innym punkcie, stoją w jego pierwszym zdaniu. Model widzi ten początek nad treścią fragmentu, ale embedding liczony jest bez niego: wersja z tytułem w embeddingu pogorszyła wyszukiwanie (MRR 0,65 → 0,56), bo fragmenty jednej sekcji stały się do siebie zbyt podobne i pytanie o OC w USA przestało trafiać na stronę 14. Ponowne uruchomienie zastępuje fragmenty tych samych plików. Skany bez warstwy tekstowej są zgłaszane i pomijane.
 
 ## Dostawca modeli
 
@@ -53,6 +53,16 @@ Dwa limity mają wartości dobrane do darmowego planu Groq. Przy innym dostawcy 
 - `MAX_TOOL_CHARS` (domyślnie 18000): łączna długość wyników narzędzi agenta. Mieszczą się w niej zwykle dwa wyszukiwania.
 
 Treść fragmentów i pytań trafia do wybranego dostawcy, więc w `data/` trzymaj tylko dokumenty bez danych osobowych. Darmowe plany mogą wykorzystywać przesłane dane do ulepszania usług.
+
+`gemini-embedding-2` wymaga, żeby zadanie było dopisane do tekstu: `task: search result | query: ` przed pytaniem i `title: none | text: ` przed fragmentem ([dokumentacja Google](https://ai.google.dev/gemini-api/docs/embeddings)). Aplikacja tego nie robi, więc domyślnym modelem zostaje `gemini-embedding-001`. Porównanie na tych samych pytaniach (2026-12-14):
+
+| Embeddingi | hit@1 / hit@5 / MRR, 23 zwykłe pytania | Pytania łączące rozdziały, wszystkie strony w top 5 |
+|---|---|---|
+| `gemini-embedding-001` | 15/23 / 23/23 / 0,80 | 7/11 |
+| `gemini-embedding-2` | 11/23 / 17/23 / 0,61 | 5/11 |
+| `gemini-embedding-2` z dopisanym zadaniem | 15/23 / 22/23 / 0,77 | 8/11 |
+
+Sama zmiana nazwy modelu na nowszy pogorszyłaby więc wyszukiwanie.
 
 Embeddingi liczone są tylko dla fragmentów, które ich nie mają. Po ponownym `app.ingest` trzeba uruchomić to jeszcze raz. Wektory różnych modeli nie są porównywalne, więc po zmianie `EMBED_MODEL` wyczyść stare (`UPDATE chunks SET embedding = NULL`) i policz wszystko od nowa.
 
@@ -95,21 +105,22 @@ Darmowe plany mają niskie limity. Przy Groq przez FreeLLMAPI to ok. 7000 token�
 
 `POST /agent` (i `python -m app.agent "pytanie"`) odpowiada w tym samym formacie co `/ask`, ale model sam decyduje, czego szukać. Ma dwa narzędzia (function calling w API zgodnym z OpenAI):
 
-- `search_owu(query)`: to samo wyszukiwanie co `/ask`, 5 fragmentów. Model może szukać kilka razy, np. osobno dla każdej części pytania albo innymi słowami.
+- `search_owu(query)`: to samo wyszukiwanie co `/ask`, 5 fragmentów. Model może szukać kilka razy, np. osobno dla każdej części pytania albo innymi słowami. Jeśli zapytanie zawiera numer punktu, np. „30.2”, na początku wyników jest fragment z tym punktem, znaleziony wyszukiwaniem tekstowym: embeddingi słabo rozróżniają numery.
 - `read_page(source, page)`: cała strona dokumentu. Przydaje się, gdy fragment zaczyna się w środku wyliczenia, np. punkt „70.7. posiadania zwierząt domowych” bez nagłówka z poprzedniej strony.
 
 Każdy wynik narzędzia dostaje oznaczenie `[Fn]`, ciągłe w całej rozmowie, więc cytaty, odmowy i `sources` działają jak w `/ask`. Wynik ma dodatkowo `"steps"`: listę wywołanych narzędzi z argumentami. Pętla ma najwyżej 4 rundy narzędzi; potem model musi odpowiedzieć z tym, co zebrał. Błędne argumenty, np. nieistniejąca strona, wracają do modelu jako wynik narzędzia, a nie przerywają odpowiedzi.
 
 Model ustawia `AGENT_MODEL` (bez niego `CHAT_MODEL`); musi obsługiwać wywoływanie narzędzi. Agent zużywa kilka razy więcej tokenów niż `/ask`, bo każda runda wysyła całą dotychczasową rozmowę.
 
-Próby pokazały sześć problemów, wszystkie poprawione:
+Próby pokazały siedem problemów, wszystkie poprawione:
 
 - **Format cytatów:** `gpt-oss-120b` pisał cytaty jako `【F2】` albo `[F2]` z niewidoczną spacją w środku, więc poprawna odpowiedź bez rozpoznanego cytatu stawała się odmową (1/7 na trudnych pytaniach). Odpowiedź jest teraz ujednolicana przed odczytem cytatów, wspólnie dla `/ask` i agenta.
-- **Długość kontekstu:** po trzech wyszukiwaniach zapytanie przekraczało limit darmowego Groq (HTTP 413). Wyniki narzędzi mają teraz łączny limit 18 000 znaków. Wynik ponad limit nie trafia do modelu, a model dostaje informację, żeby odpowiedział z tym, co ma.
+- **Długość kontekstu:** po trzech wyszukiwaniach zapytanie przekraczało limit darmowego Groq (HTTP 413). Wyniki narzędzi mają teraz łączny limit 18 000 znaków. Z wyniku, który się nie mieści, model dostaje tyle całych fragmentów, ile się zmieści, i informację, że resztę pominięto. Fragment, który już dostał, wraca tylko jako oznaczenie `[Fn]`, bez treści.
 - **Wywołanie bez argumentu:** Qwen czasem wywołuje `search_owu` bez `query`. Groq sprawdza schemat po swojej stronie i odrzucał całe zapytanie (HTTP 400), zanim błąd zobaczył agent. Schemat nie ma już pola `required`, a o wymaganych argumentach mówi ich opis, więc model dostaje komunikat o błędzie i może się poprawić. W pełnym przebiegu zdarzyło się to raz i drugie wywołanie było już poprawne.
 - **Ucięta odpowiedź udawała odmowę:** Nemotron najpierw rozumuje i czasem zużywał na to cały limit 1000 tokenów. Tekst bez cytatu zamieniał się wtedy w „Nie wiem”, także w `/ask`. Teraz ucięta odpowiedź jest błędem, a limit to ustawienie `MAX_ANSWER_TOKENS`.
 - **Inne zapisy cytatu:** Nemotron pisał też `[F2, pkt 70.7]`, a `gpt-oss-120b` `[ F4 ]`, więc poprawne cytaty ginęły. Oba zapisy, podobnie jak `[F1, F2]`, są teraz rozpoznawane.
 - **Pusta odpowiedź po limicie rund:** po 4. rundzie model nie może już wywołać narzędzia, ale często chciał szukać dalej i zwracał pusty tekst, który stawał się odmową. Samo `tool_choice: "none"` nie wystarcza, więc model dostaje teraz wiadomość, że ma odpowiedzieć na podstawie zebranych wyników i powiedzieć, czego w nich brakuje. Pusta odpowiedź jest błędem, a nie odmową. Na 8 pytań spoza OWU agent z Nemotronem po tej zmianie nadal odmawia.
+- **Odwołanie do limitu w innym punkcie:** we wszystkich 6 przebiegach agent z Nemotronem napisał, że wynajem mieszkania zastępczego nie ma limitu kwotowego, a jest to 20% sumy ubezpieczenia (pkt 30.2, str. 18). Str. 25 z opisem mieszkania zaczyna się w środku wyliczenia, a zdanie „Chronimy je do wysokości sumy ubezpieczenia i określonego w ustępie 30.2. limitu…” jest na str. 24. Samo polecenie w prompcie, żeby szukać takich odwołań, nie pomogło (0 z 3). Pomogły trzy zmiany razem: początek sekcji nad fragmentem (agent widzi odwołanie), wyszukiwanie po numerze punktu (znajduje pkt 30.2) i oszczędniejszy limit wyników (drugie wyszukiwanie mieści się w 18 000 znaków). Po nich agent podał 20%, czyli 80 000 zł, w każdym z 4 przebiegów (wyniki niżej).
 
 Porównanie na 7 trudniejszych pytaniach (oczekiwana strona nie jest pierwszym wynikiem wyszukiwania) i 8 pytaniach spoza OWU, oba warianty z `gpt-oss-120b` (2026-12-09):
 
@@ -156,11 +167,28 @@ Tam, gdzie jest „z 10”, brakuje odpowiedzi na pytanie o włamanie do piwnicy
 
 **Większy limit wyników narzędzi pomaga w pytaniu o powódź:** z 60 000 znaków Nemotron odpowiedział poprawnie 3 razy na 3, a z domyślnymi 18 000 raz na 3. W obu błędnych przebiegach strona z terminem zgłoszenia szkody (str. 46) była w wyszukiwaniu, które odrzucił limit. Poza tym różnice między limitami mieszczą się w losowości.
 
+#### Po poprawce odwołań do innych punktów (2026-12-15)
+
+Ponowne wczytanie dokumentów zużyło dzienny limit darmowego `gemini-embedding-001` (1000 tekstów), więc pełny pomiar poszedł na kopii bazy z `gemini-embedding-2` z dopisanym zadaniem, który ma osobny limit. Jeden przebieg agenta powtórzyłem następnego dnia na `gemini-embedding-001`, jak w aplikacji. Model to wszędzie `nemotron-3-ultra-550b` z `MAX_ANSWER_TOKENS=4000`, limit wyników narzędzi domyślny, 18 000 znaków.
+
+| Embeddingi | `/ask` | agent |
+|---|---|---|
+| `gemini-embedding-2` z dopisanym zadaniem, agent 3 przebiegi | 7 z 10 | 7, 8, 9 z 11 |
+| `gemini-embedding-001`, 1 przebieg | – | 8 z 11 |
+
+W `/ask` znów brakuje odpowiedzi na pytanie o włamanie do piwnicy (błąd API). Wynik agenta ogółem mieści się w losowości wcześniejszych przebiegów (9, 7, 8 z 11), ale zmienił się rozkład błędów:
+
+- **Mieszkanie zastępcze:** agent odpowiada poprawnie we wszystkich 4 przebiegach po poprawce. Szuka najpierw mieszkania, a potem numeru punktu z odwołania, np. „30.2 limit finansowania działań po szkodzie”. `/ask` nadal się tu myli: widzi odwołanie, ale nie może go wyszukać, więc pisze, że treści pkt 30.2 brakuje we fragmentach.
+- **Powódź:** błędna we wszystkich 4 przebiegach. W 2 odpowiedź ma oba wymagane terminy (7 dni na zgłoszenie, 30 dni na wypłatę), ale nie cytuje strony o terminie wypłaty (str. 51–52), więc ocena jej nie zalicza. W pozostałych 2 brakuje 7 dni.
+- Pozostałe błędy to te same pytania co wcześniej: włamanie do piwnicy (żaden przebieg), pralka (2 przebiegi), pusty dom i Berlin (po jednym).
+
+Na pozostałych 30 pytaniach z tą samą bazą `/ask` i agent mają po 29/30. `/ask` odmówił przy deszczu przez uchylone okno, bo `gemini-embedding-2` nie znajduje tej strony w pierwszych 5 wynikach. Agent raz podał numer infolinii z dokumentów Allianz jako numer PZU. W 6 powtórzeniach tego pytania, po 3 na każdym modelu embeddingów, odmówił, więc to rzadki błąd, a nie skutek poprawki.
+
 Co nadal nie działa:
 
-- **Mieszkanie zastępcze:** we wszystkich 6 przebiegach agent z Nemotronem napisał, że limitu kwotowego nie ma, a jest to 20% sumy ubezpieczenia (str. 18). OWU nazywa go „finansowanie działań po szkodzie” i łączy z mieszkaniem zastępczym dopiero przez odwołanie na str. 24.
 - **Włamanie do piwnicy:** agent nie trafia na str. 13, według której sprzęt komputerowy w piwnicy nie jest objęty ochroną, i zwykle obiecuje odszkodowanie za laptopa.
 - **Za wczesne zakończenie szukania:** raz agent po jednym wyszukiwaniu odpowiedział, że napad w Berlinie jest objęty ochroną, bo nie sprawdził zakresu terytorialnego.
+- **Cytowanie wszystkich potrzebnych stron:** przy pytaniu o powódź agent zna termin wypłaty, ale nie cytuje strony, z której go wziął.
 
 ## Ocena odpowiedzi
 

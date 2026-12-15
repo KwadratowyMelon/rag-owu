@@ -1,5 +1,6 @@
 """Pokazuje najbliższe fragmenty dla pytania: python -m app.search "czy zalanie jest objęte?" """
 
+import re
 import sys
 
 import psycopg
@@ -8,16 +9,16 @@ from app.config import DATABASE_URL
 from app.llm import embed_texts
 
 TOP_K = 5
+CONTENT = "CASE WHEN section = '' THEN content ELSE 'Sekcja: ' || section || E'\\n' || content END"
 
 
 def search(conn: psycopg.Connection, query_vector: list[float], k: int = TOP_K) -> list[tuple]:
     """Wiersze (source, page, content, podobieństwo cosinusowe), od najbliższego.
-    Treść dostaje na początku tytuł sekcji: embedding go nie zawiera, ale model ma kontekst."""
+    Treść zaczyna się od początku sekcji: embedding go nie zawiera, ale model ma kontekst."""
     # ponytail: dokładne przeszukanie całej tabeli; indeks HNSW przy dziesiątkach tysięcy fragmentów
     return conn.execute(
-        """
-        SELECT source, page,
-               CASE WHEN section = '' THEN content ELSE 'Sekcja: ' || section || E'\\n' || content END,
+        f"""
+        SELECT source, page, {CONTENT},
                1 - (embedding <=> %(query)s::vector) AS similarity
         FROM chunks
         WHERE embedding IS NOT NULL
@@ -26,6 +27,20 @@ def search(conn: psycopg.Connection, query_vector: list[float], k: int = TOP_K) 
         """,
         {"query": str(query_vector), "k": k},
     ).fetchall()
+
+
+def find_points(conn: psycopg.Connection, query: str) -> list[tuple]:
+    """Wiersze (source, page, content) z punktami OWU, których numer jest w zapytaniu, np. „30.2”.
+    Wyszukiwanie semantyczne słabo rozróżnia numery, a OWU odsyła nimi do limitów w innych rozdziałach."""
+    # ponytail: tylko punkty z wyliczeń („• 30.2.”); same numery ustępów („46.”) łatwo pomylić z kwotą lub liczbą dni
+    rows = []
+    for number in dict.fromkeys(re.findall(r"\b\d+\.\d+\b", query)):
+        pattern = r"•\s*" + number.replace(".", r"\s*\.\s*") + r"\s*\."  # PDF ma też zapis „• 57. 2 .”
+        rows += conn.execute(
+            f"SELECT source, page, {CONTENT} FROM chunks WHERE content ~ %s ORDER BY source, page, chunk_index LIMIT 1",
+            (pattern,),
+        ).fetchall()
+    return rows
 
 
 def main() -> None:

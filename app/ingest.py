@@ -17,6 +17,7 @@ SCHEMA = ROOT / "db" / "init.sql"
 # Do strojenia na zestawie testowym; tiktoken, jeśli potrzebny będzie dokładny limit tokenów.
 CHUNK_CHARS = 2000
 OVERLAP_CHARS = 300
+SECTION_CHARS = 400  # początek sekcji (tytuł i pierwsze zdania), który dostają jej dalsze fragmenty
 TITLE_SCALE = 1.5  # tytuł sekcji: czcionka co najmniej 1,5 raza większa niż tekst główny
 
 
@@ -76,7 +77,8 @@ def find_titles(runs: list[tuple[float, str]], body: float) -> list[str]:
 
 def ingest_file(conn: psycopg.Connection, path: Path) -> tuple[int, int]:
     """Zastępuje fragmenty jednego pliku. Zwraca (fragmenty, strony bez tekstu). Commit po stronie wywołującego.
-    Zapisuje tytuł sekcji, w której zaczyna się fragment, bo strona często zaczyna się w środku listy."""
+    Zapisuje początek sekcji, w której zaczyna się fragment, bo strona często zaczyna się w środku listy,
+    a zasada dla całej listy (limit, „nie obejmujemy…”) stoi tylko w pierwszych zdaniach sekcji."""
     pages = read_pages(path)
     sizes = Counter()
     for _, runs in pages:
@@ -86,24 +88,25 @@ def ingest_file(conn: psycopg.Connection, path: Path) -> tuple[int, int]:
 
     rows = []
     empty_pages = 0
-    section = ""  # tytuł przechodzi na kolejne strony
+    section = ""  # początek sekcji przechodzi na kolejne strony
     # ponytail: fragment nie przekracza granicy strony, dzięki temu źródło to zawsze jedna strona
     for page_no, (raw, runs) in enumerate(pages, start=1):
         text = clean_text(raw)
-        marks, pos = [], 0  # (pozycja w tekście strony, tytuł)
+        marks, pos = [], 0  # (pozycja w tekście strony, początek sekcji)
         for title in find_titles(runs, body):
             found = text.find(title, pos)
             pos = found if found != -1 else len(text)
-            marks.append((pos, title))
+            opening = split_text(text[pos:], SECTION_CHARS, 0) or [title]
+            marks.append((pos, opening[0] + " […]" * (len(opening) > 1)))
         pieces = split_text(text)
         empty_pages += not pieces
         offset = 0
         for i, piece in enumerate(pieces):
             offset = text.find(piece, offset)
             current = section
-            for at, title in marks:
+            for at, opening in marks:
                 if at <= offset:
-                    current = title
+                    current = opening
             # tytuł tuż na początku (zwykle po nagłówku strony): fragment sam mówi, czego dotyczy
             if any(offset <= at < offset + 100 for at, _ in marks):
                 current = ""

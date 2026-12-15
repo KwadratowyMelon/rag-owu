@@ -91,6 +91,18 @@ def test_agent_skips_tool_output_over_budget(conn, monkeypatch):
     assert [s["id"] for s in result["sources"]] == [1]  # [F2] nie istnieje, bo model go nie dostał
 
 
+def test_search_finds_point_by_number_and_fits_budget(conn):
+    add_pages(conn)
+    fragments = []
+    # semantycznie najbliższa jest str. 30, ale zapytanie podaje numer punktu ze str. 31
+    far = lambda texts: ([vector(0, 1) for _ in texts], 0)
+    output = agent.run_tool(conn, "search_owu", {"query": "limit z punktu 70.7"}, fragments, far, 60)
+    assert output == f"[F1] t.pdf, str. 31\n• 70.7. posiadania zwierząt domowych\n\n{agent.OVER_BUDGET}"
+    output = agent.run_tool(conn, "search_owu", {"query": "limit z punktu 70.7"}, fragments, far, 1000)
+    assert output.startswith("[F1] t.pdf, str. 31\n(treść w poprzednim wyniku)\n\n[F2] t.pdf, str. 30\n70. Obejmujemy")
+    assert [page for _, page, _ in fragments] == [31, 30]
+
+
 def test_agent_recovers_from_call_without_query(conn):
     add_pages(conn)
     # Groq sprawdza "required" po swojej stronie i odrzuca całe zapytanie, zanim błąd zobaczy agent
