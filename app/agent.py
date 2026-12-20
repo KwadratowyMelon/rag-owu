@@ -89,7 +89,7 @@ def run_tool(conn: psycopg.Connection, name: str, args: dict, fragments: list, e
         if name == "search_owu":
             query = str(args["query"])
             [vector], _ = embed([query])
-            found = list(dict.fromkeys(find_points(conn, query) + [row[:3] for row in search(conn, vector, TOP_K + len(fragments))]))
+            found = list(dict.fromkeys(find_points(conn, query) + [row[:3] for row in search(conn, vector, TOP_K + len(fragments), query)]))
             # już pokazane fragmenty zastępują kolejne: przy powodzi 5 pierwszych wyników kolejnych wyszukiwań
             # agent już miał, a str. 46 z terminem zgłoszenia szkody była dopiero 6.–7.
             shown = [f"[F{fragments.index(row) + 1}]" for row in found[:TOP_K] if row in fragments]
@@ -113,7 +113,14 @@ def run_tool(conn: psycopg.Connection, name: str, args: dict, fragments: list, e
     for row in rows:
         seen = row in fragments
         number = fragments.index(row) + 1 if seen else len(fragments) + 1
-        result = f"[F{number}] {row[0]}, str. {row[1]}\n{'(treść w poprzednim wyniku)' if seen else row[2]}"
+        text = "(treść w poprzednim wyniku)" if seen else row[2]
+        # początek sekcji (do ok. 400 znaków) pokazany raz: przy zalaniu sąsiada powtórzenia wypychały
+        # str. 47 o ugodzie poza limit jednego wywołania
+        header = text.split("\n", 1)[0] if text.startswith("Sekcja: ") else None
+        earlier = next((n for n, f in enumerate(fragments, 1) if header and f[2].startswith(header + "\n")), None)
+        if earlier:
+            text = f"Sekcja: jak w [F{earlier}]\n{text.split(chr(10), 1)[1]}"
+        result = f"[F{number}] {row[0]}, str. {row[1]}\n{text}"
         room -= len(result)
         if room < 0:  # pominiętego fragmentu model nie widzi, więc nie może go cytować
             results.append(OVER_BUDGET)

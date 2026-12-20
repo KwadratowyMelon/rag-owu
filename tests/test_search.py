@@ -144,3 +144,15 @@ def test_check_answer_accepts_typographic_hyphen():
     case = {"expected": [["Przewodnik", 56]], "must": ["7-dniow"]}
     result = {"answer": "Dostaniesz 7‑dniowy termin [F1].", "sources": [{"id": 1, "source": "Przewodnik.pdf", "page": 56}]}
     assert check_answer(case, result)["ok"]
+
+
+def test_query_words_lift_fragment(conn):
+    texts = ["pożar domu", "pożar garażu", "pożar altany", "pożar szopy", "ugody z poszkodowanym"]
+    for page, content in enumerate(texts, start=1):
+        conn.execute(
+            "INSERT INTO chunks (source, page, chunk_index, content, embedding) VALUES ('t.pdf', %s, 0, %s, %s)",
+            (page, content, str(vector(1, page / 10))),
+        )
+    assert [page for _, page, *_ in search(conn, vector(1, 0))] == [1, 2, 3, 4, 5]
+    # „ugoda” i „ugody” mają wspólny początek, więc strona 5 wyprzedza dalsze strony bez tego słowa
+    assert [page for _, page, *_ in search(conn, vector(1, 0), query="ugoda")] == [1, 2, 3, 5, 4]

@@ -113,6 +113,17 @@ def test_search_finds_point_by_number_and_fits_budget(conn):
     assert [page for _, page, _ in fragments] == [31, 30]
 
 
+
+def test_search_shows_repeated_section_once(conn):
+    for page in (1, 2):
+        conn.execute(
+            "INSERT INTO chunks (source, page, chunk_index, section, content, embedding) VALUES ('t.pdf', %s, 0, 'OC 106.', %s, %s)",
+            (page, f"treść {page}", str(vector(1, page / 10))),
+        )
+    near = lambda texts: ([vector(1, 0) for _ in texts], 0)
+    output = agent.run_tool(conn, "search_owu", {"query": "ugoda"}, [], near, 1000)
+    assert output == "[F1] t.pdf, str. 1\nSekcja: OC 106.\ntreść 1\n\n[F2] t.pdf, str. 2\nSekcja: jak w [F1]\ntreść 2"
+
 def test_agent_recovers_from_call_without_query(conn):
     add_pages(conn)
     # Groq sprawdza "required" po swojej stronie i odrzuca całe zapytanie, zanim błąd zobaczy agent

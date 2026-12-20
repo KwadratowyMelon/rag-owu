@@ -1,5 +1,6 @@
 """Pokazuje najbliższe fragmenty dla pytania: python -m app.search "czy zalanie jest objęte?" """
 
+import math
 import re
 import sys
 
@@ -12,21 +13,39 @@ TOP_K = 5
 CONTENT = "CASE WHEN section = '' THEN content ELSE 'Sekcja: ' || section || E'\\n' || content END"
 
 
-def search(conn: psycopg.Connection, query_vector: list[float], k: int = TOP_K) -> list[tuple]:
+def stems(text: str) -> set[str]:
+    # ponytail: początek słowa, najwyżej 5 liter, bez ostatniej („ugoda”, „ugody” → „ugod”) zamiast lematyzacji;
+    # polski słownik, gdy to za mało
+    return {word[: min(5, len(word) - 1)] for word in re.findall(r"\w{4,}", text.lower())}
+
+
+def search(conn: psycopg.Connection, query_vector: list[float], k: int = TOP_K, query: str = "") -> list[tuple]:
     """Wiersze (source, page, content, podobieństwo cosinusowe), od najbliższego.
-    Treść zaczyna się od początku sekcji: embedding go nie zawiera, ale model ma kontekst."""
-    # ponytail: dokładne przeszukanie całej tabeli; indeks HNSW przy dziesiątkach tysięcy fragmentów
-    return conn.execute(
+    Treść zaczyna się od początku sekcji: embedding go nie zawiera, ale model ma kontekst.
+    Z tekstem zapytania kolejność łączy podobieństwo ze wspólnymi słowami (reciprocal rank fusion, słowa z wagą 0,5).
+    Podaje go tylko agent: jego zapytania to słowa kluczowe, a przy zalaniu sąsiada str. 47 o ugodzie była
+    dopiero 5. w wyszukiwaniu semantycznym. Dla całych pytań klienta (/ask, ocena) wyniki były gorsze."""
+    # ponytail: dokładne przeszukanie i słowa liczone w Pythonie dla całej tabeli; indeks HNSW i tsvector przy dziesiątkach tysięcy fragmentów
+    rows = conn.execute(
         f"""
         SELECT source, page, {CONTENT},
                1 - (embedding <=> %(query)s::vector) AS similarity
         FROM chunks
         WHERE embedding IS NOT NULL
         ORDER BY embedding <=> %(query)s::vector
-        LIMIT %(k)s
         """,
-        {"query": str(query_vector), "k": k},
+        {"query": str(query_vector)},
     ).fetchall()
+    if not query:
+        return rows[:k]
+    found = [stems(row[2]) for row in rows]
+    # rzadkie słowa ważą więcej: „ubezpieczenie” czy „szkoda” są prawie w każdym fragmencie
+    weight = {word: math.log(len(rows) / (1 + sum(word in f for f in found))) for word in stems(query)}
+    by_words = sorted(range(len(rows)), key=lambda i: -sum(w for word, w in weight.items() if word in found[i]))
+    score = [1 / (60 + i) for i in range(len(rows))]
+    for rank, i in enumerate(by_words):
+        score[i] += 0.5 / (60 + rank)
+    return [rows[i] for i in sorted(range(len(rows)), key=lambda i: -score[i])[:k]]
 
 
 def find_points(conn: psycopg.Connection, query: str) -> list[tuple]:

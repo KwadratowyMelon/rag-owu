@@ -259,6 +259,26 @@ Wynik z Haiku jako subagentem, jak wyżej:
 
 Oba błędy mają inną przyczynę niż ta zmiana. Przy zalaniu sąsiada str. 47 o ugodzie była na 5. miejscu drugiego wyszukiwania i nie zmieściła się w połowie limitu. Przy piwnicy agent miał str. 17, ale nie podał limitu 30%.
 
+#### Wyszukiwanie agenta uwzględnia słowa z zapytania (2026-12-20)
+
+Przy zalaniu sąsiada Haiku w 1 z 4 przebiegów nie napisał, że ugody nie można zawrzeć bez zgody ubezpieczyciela. Ta informacja jest na str. 47 (pkt 106.3). Przy zapytaniu „ugoda z poszkodowanym uznanie roszczenia bez zgody ubezpieczyciela” wyszukiwanie semantyczne dawało ją dopiero na 5. miejscu, choć ma ona prawie wszystkie słowa z zapytania. Fragment z początkiem sekcji ma ok. 2300 znaków, a połowa limitu (9000 znaków) mieści 4 takie fragmenty. Limitu nie podniosłem ze względu na darmowy Groq (HTTP 413).
+
+Dwie zmiany:
+- `search_owu` łączy kolejność z embeddingów z kolejnością według wspólnych słów (reciprocal rank fusion). Słowa ważą 0,5, a rzadkie słowa ważą więcej. Słowa porównuję po początku, najwyżej 5 liter bez ostatniej, więc „ugoda” i „ugody” to dla wyszukiwania to samo. Str. 47 jest teraz na 1.–3. miejscu we wszystkich zapytaniach agenta o ugodę, a pytanie o powódź nadal dostaje str. 46.
+- Fragment, którego początek sekcji jest taki sam jak we wcześniejszym wyniku, pokazuje tylko „Sekcja: jak w [Fn]”.
+
+Słowa pomagają tylko w zapytaniach agenta, które są listami słów kluczowych. Dla całych pytań klienta wyniki oceny wyszukiwania (`python -m app.evaluate`) się pogorszyły: przy wadze 1 hit@5 spadł z 23 do 21 na 23 pytania. Dlatego `/ask` i ocena wyszukiwania zostały bez tej zmiany.
+
+Wynik z Haiku jako subagentem:
+
+| Pomiar | Przed | Po |
+|---|---|---|
+| zalanie sąsiada | 3 z 4 | 4 z 4 |
+| powódź | 4 z 4 | 2 z 2 |
+| pozostałe 9 pytań łączących rozdziały | 8 z 9 | 9 z 9 |
+
+Po tej zmianie także piwnica wyszła dobrze, z limitem 30%. To jeden przebieg, więc może to być przypadek.
+
 ## Ocena odpowiedzi
 
 ```powershell
