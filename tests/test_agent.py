@@ -108,7 +108,8 @@ def test_search_finds_point_by_number_and_fits_budget(conn):
     output = agent.run_tool(conn, "search_owu", {"query": "limit z punktu 70.7"}, fragments, far, 60)
     assert output == f"[F1] t.pdf, str. 31\n• 70.7. posiadania zwierząt domowych\n\n{agent.OVER_BUDGET}"
     output = agent.run_tool(conn, "search_owu", {"query": "limit z punktu 70.7"}, fragments, far, 1000)
-    assert output.startswith("[F1] t.pdf, str. 31\n(treść w poprzednim wyniku)\n\n[F2] t.pdf, str. 30\n70. Obejmujemy")
+    # już pokazany fragment nie zajmuje miejsca: zamiast niego jest kolejny
+    assert output.startswith("Pasują też wcześniejsze wyniki [F1], zamiast nich kolejne:\n\n[F2] t.pdf, str. 30\n70. Obejmujemy")
     assert [page for _, page, _ in fragments] == [31, 30]
 
 

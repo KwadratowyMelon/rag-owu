@@ -246,6 +246,19 @@ Krok kosztuje jedno dodatkowe wywołanie modelu przy każdej odpowiedzi i drugie
 
 Haiku odpowiadał jako subagent Claude Code, jak w poprzedniej sekcji, przez skrypt z tymi samymi promptami (`ITEMS`, `RECHECK`) i tą samą funkcją `run_tool`. Błędna odpowiedź Haiku przy piwnicy nie podaje limitu 30%, bo wyszukiwanie agenta nie zwróciło str. 17. To błąd sprzed kroku sprawdzania. Na 7 pytaniach krok uruchomił się dwa razy (telewizor, trzęsienie ziemi), nie znalazł wyłączenia i odpowiedź się nie zmieniła. Pozostałych 8 pytań spoza OWU nie powtarzałem: przy odmowie krok się nie uruchamia.
 
+#### Wcześniejsze wyniki nie zajmują miejsca (2026-12-20)
+
+Z Nemotronem pytanie o powódź po poprawce limitu nadal raz na kilka przebiegów było błędne: agent nie podawał 7-dniowego terminu zgłoszenia szkody (str. 46). Odtworzenie jego czterech wyszukiwań pokazało przyczynę. Od trzeciego wyszukiwania 5 pierwszych wyników to były fragmenty, które agent już miał, więc wracały tylko jako „(treść w poprzednim wyniku)”, a str. 46 była na 6.–7. miejscu. Teraz `search_owu` pomija już pokazane fragmenty i zamiast nich zwraca kolejne. Model dostaje też linię, które wcześniejsze wyniki pasują do zapytania, np. „Pasują też wcześniejsze wyniki [F1] [F3], zamiast nich kolejne:”. Przy tych samych zapytaniach agenta trzecie wyszukiwanie zwraca teraz str. 46.
+
+Wynik z Haiku jako subagentem, jak wyżej:
+
+| Pomiar | Wynik |
+|---|---|
+| pytanie o powódź | 4 z 4, każda odpowiedź cytuje str. 46 |
+| pozostałe 10 pytań łączących rozdziały | 8 z 10 |
+
+Oba błędy mają inną przyczynę niż ta zmiana. Przy zalaniu sąsiada str. 47 o ugodzie była na 5. miejscu drugiego wyszukiwania i nie zmieściła się w połowie limitu. Przy piwnicy agent miał str. 17, ale nie podał limitu 30%.
+
 ## Ocena odpowiedzi
 
 ```powershell

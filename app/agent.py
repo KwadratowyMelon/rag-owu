@@ -89,8 +89,11 @@ def run_tool(conn: psycopg.Connection, name: str, args: dict, fragments: list, e
         if name == "search_owu":
             query = str(args["query"])
             [vector], _ = embed([query])
-            found = find_points(conn, query) + [row[:3] for row in search(conn, vector)]
-            rows = list(dict.fromkeys(found))[:TOP_K]
+            found = list(dict.fromkeys(find_points(conn, query) + [row[:3] for row in search(conn, vector, TOP_K + len(fragments))]))
+            # już pokazane fragmenty zastępują kolejne: przy powodzi 5 pierwszych wyników kolejnych wyszukiwań
+            # agent już miał, a str. 46 z terminem zgłoszenia szkody była dopiero 6.–7.
+            shown = [f"[F{fragments.index(row) + 1}]" for row in found[:TOP_K] if row in fragments]
+            rows = [row for row in found if row not in fragments][:TOP_K]
         elif name == "read_page":
             source, page = str(args["source"]), int(args["page"])
             chunks = conn.execute(
@@ -106,7 +109,7 @@ def run_tool(conn: psycopg.Connection, name: str, args: dict, fragments: list, e
             return f"Nieznane narzędzie: {name}"
     except (KeyError, ValueError, TypeError) as exc:
         return f"Błędne argumenty narzędzia {name}: {exc}"
-    results = []
+    results = [f"Pasują też wcześniejsze wyniki {' '.join(shown)}, zamiast nich kolejne:"] if name == "search_owu" and shown else []
     for row in rows:
         seen = row in fragments
         number = fragments.index(row) + 1 if seen else len(fragments) + 1
