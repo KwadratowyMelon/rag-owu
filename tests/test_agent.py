@@ -22,6 +22,13 @@ def fake_embed(texts):
     return [vector(1, 0) for _ in texts], 0
 
 
+def no_items(fake):
+    """Model, który przy sprawdzaniu wyłączeń (wywołanie bez narzędzi) nie wymienia żadnych rzeczy."""
+    return lambda messages, model_setting, tools=None, tool_choice=None: (
+        fake(messages, model_setting, tools, tool_choice) if tools else {"content": "BRAK"}
+    )
+
+
 def test_agent_searches_reads_page_and_cites(conn):
     add_pages(conn)
     replies = [
@@ -35,7 +42,7 @@ def test_agent_searches_reads_page_and_cites(conn):
         seen.append(([dict(m) for m in messages], tool_choice))
         return replies[len(seen) - 1]
 
-    result = agent.run(conn, "czy pies?", fake_embed, fake_ask)
+    result = agent.run(conn, "czy pies?", fake_embed, no_items(fake_ask))
 
     assert result["answer"] == "Szkody wyrządzone przez psa są objęte [F1][F2]."
     assert [(s["id"], s["page"]) for s in result["sources"]] == [(1, 31), (2, 30)]
@@ -58,7 +65,7 @@ def test_agent_must_answer_after_max_rounds(conn):
             return {"content": "Odpowiedź [F1]."}
         return {"tool_calls": [call(f"c{len(choices)}", "search_owu", query="pies")]}
 
-    result = agent.run(conn, "czy pies?", fake_embed, fake_ask)
+    result = agent.run(conn, "czy pies?", fake_embed, no_items(fake_ask))
 
     assert choices == ["auto"] * agent.MAX_ROUNDS + ["none"]
     assert len(result["steps"]) == agent.MAX_ROUNDS
@@ -85,7 +92,7 @@ def test_agent_skips_tool_output_over_budget(conn, monkeypatch):
         seen.append([dict(m) for m in messages])
         return replies[len(seen) - 1]
 
-    result = agent.run(conn, "czy pies?", fake_embed, fake_ask)
+    result = agent.run(conn, "czy pies?", fake_embed, no_items(fake_ask))
 
     outputs = [m["content"] for m in seen[-1] if m["role"] == "tool"]
     assert outputs[0] == f"[F1] t.pdf, str. 31\n• 70.7. posiadania zwierząt domowych\n\n{agent.OVER_BUDGET}"
@@ -120,7 +127,31 @@ def test_agent_recovers_from_call_without_query(conn):
         seen.append([dict(m) for m in messages])
         return replies[len(seen) - 1]
 
-    result = agent.run(conn, "czy pies?", fake_embed, fake_ask)
+    result = agent.run(conn, "czy pies?", fake_embed, no_items(fake_ask))
 
     assert seen[1][-1]["content"].startswith("Błędne argumenty narzędzia search_owu")
     assert result["answer"] == "Odpowiedź [F1]."
+
+
+def test_check_finds_exclusion_and_corrects_answer(conn):
+    add_pages(conn)
+    replies = [
+        {"tool_calls": [call("c1", "read_page", source="t.pdf", page=31)]},
+        {"content": "Laptop jest objęty ochroną [F1]."},
+        {"content": "- laptop w piwnicy"},
+        {"content": "Laptop w piwnicy nie jest objęty ochroną [F2]."},
+    ]
+    seen = []
+
+    def fake_ask(messages, model_setting, tools=None, tool_choice=None):
+        seen.append([dict(m) for m in messages])
+        return replies[len(seen) - 1]
+
+    result = agent.run(conn, "czy laptop z piwnicy?", fake_embed, fake_ask)
+
+    assert result["steps"][-1] == {"tool": "check_exclusions", "args": {"query": "laptop w piwnicy nie jest przedmiotem ubezpieczenia"}}
+    assert "Odpowiedź: Laptop jest objęty ochroną [F1]." in seen[2][0]["content"]
+    assert seen[3][2] == {"role": "assistant", "content": "Laptop jest objęty ochroną [F1]."}
+    assert "[F2] t.pdf, str. 30\n70. Obejmujemy" in seen[3][3]["content"]  # nowy fragment z wyszukiwania wyłączeń
+    assert result["answer"] == "Laptop w piwnicy nie jest objęty ochroną [F2]."
+    assert [s["page"] for s in result["sources"]] == [30]

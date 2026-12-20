@@ -186,7 +186,7 @@ Na pozostałych 30 pytaniach z tą samą bazą `/ask` i agent mają po 29/30. `/
 
 Co nadal nie działa:
 
-- **Włamanie do piwnicy:** agent nie trafia na str. 13, według której sprzęt komputerowy w piwnicy nie jest objęty ochroną, i zwykle obiecuje odszkodowanie za laptopa.
+- **Włamanie do piwnicy:** agent nie trafiał na str. 13 z wyłączeniem sprzętu komputerowego w piwnicy. Rozwiązuje to osobny krok sprawdzania wyłączeń, opisany niżej.
 - **Za wczesne zakończenie szukania:** raz agent po jednym wyszukiwaniu odpowiedział, że napad w Berlinie jest objęty ochroną, bo nie sprawdził zakresu terytorialnego.
 
 #### Limit wyników na jedno wywołanie (2026-12-15)
@@ -223,6 +223,28 @@ Ten sam przypadek z Claude Haiku 5.5. Darmowe limity gpt-oss i Nemotrona były w
 | po poprawce | 30 000 | 4 z 4 |
 
 U Haiku podział limitu na połowy niczego nie zmienił, bo ten model inaczej układa zapytania. U Nemotrona str. 46 była w drugim wyszukiwaniu na 5. miejscu i ucinał ją limit tego jednego wywołania. Haiku dostawał ją w drugim albo trzecim wyszukiwaniu w obu wersjach, a błędy Haiku, po jednym w każdej wersji, mają inną, wspólną przyczynę. Dwa pierwsze wyszukiwania zajęły ok. 16 300 znaków i nie zwróciły str. 46. Trzecie zwracało ją na 2. miejscu, ale zostało ok. 1 800 znaków, a jej fragment ma ok. 1 900. Ogranicza więc łączny limit, a nie jego podział. Z limitem 30 000 znaków str. 46 dostał każdy przebieg, a jeden potrzebował 4 wywołań i 23 000 znaków. Podobnie było z Nemotronem przed tą poprawką: 3 z 3 przy 60 000 znaków i 1 z 3 przy 18 000. Domyślne 18 000 zostaje, bo powyżej darmowy Groq odrzuca zapytania. Z modelem bez takiego limitu warto ustawić `MAX_TOOL_CHARS=30000`.
+
+#### Sprawdzanie wyłączeń (2026-12-20)
+
+Przy włamaniu do piwnicy agent obiecywał odszkodowanie za laptopa, a według pkt 11.1 (str. 13) sprzęt komputerowy w lokalu gospodarczym, np. w piwnicy, nie jest objęty ochroną. Zapytania agenta dawały str. 13 dopiero 12.–24. miejsce, bo fragment zaczyna się od listy wyłączonych budynków. Mniejsze fragmenty nie pomogą: sam pkt 11.1 też byłby tuż za 5. wynikiem. Str. 13 jest na 1. miejscu dopiero dla zapytania „laptop w piwnicy, rower w piwnicy nie jest przedmiotem ubezpieczenia”. Trzy wersje wskazówki w prompcie, żeby agent sam tak szukał, dały z Nemotronem 0 z 12: ani razu nie wyszukał wyłączeń.
+
+Dlatego wyłączenia sprawdza teraz kod (`check_exclusions` w `app/agent.py`), gdy agent ma odpowiedź, która nie jest odmową:
+
+1. Model wypisuje rzeczy z pytania, za które odpowiedź obiecuje odszkodowanie, z miejscem, np. „laptop w piwnicy”, albo odpisuje BRAK.
+2. Kod wyszukuje te rzeczy z dopiskiem „nie jest przedmiotem ubezpieczenia”.
+3. Jeśli wyszukiwanie zwróciło fragmenty, których agent jeszcze nie miał, model dostaje swoją odpowiedź i te wyniki. Poprawia wtedy tylko zdania o wyłączonej rzeczy. Ta rozmowa jest krótka, bez wcześniejszych wyników narzędzi, żeby nie przekroczyć limitu Groq. Poprawiona odpowiedź bez cytatu nie zastępuje pierwszej.
+
+Krok kosztuje jedno dodatkowe wywołanie modelu przy każdej odpowiedzi i drugie, gdy wyszukiwanie znajdzie nowe fragmenty. W pierwszej wersji model pisał „Poprawiam odpowiedź:” i potrafił wyrzucić zdanie o kłódce. Prompt poprawy każe teraz pisać samą odpowiedź i zostawić pozostałe zdania bez zmian.
+
+| Pomiar | Wynik |
+|---|---|
+| piwnica, Nemotron, pierwsza wersja promptu poprawy | 6 z 7, laptop wyłączony we wszystkich 6, jedna odmowa po 4 wyszukiwaniach |
+| pytania łączące, Nemotron, 3 przebiegi | 10, 10, 10 z 11: powódź raz, piwnica dwa razy (zgubione zdanie o kłódce) |
+| pozostałe pytania, Nemotron | 15 z 15; kolejne 15 przerwały błędy API (502, przekroczony czas) |
+| piwnica, Haiku, obecny prompt poprawy | 3 z 4, laptop wyłączony we wszystkich 4 |
+| 7 brakujących pytań z odpowiedzią w OWU, Haiku | 7 z 7 |
+
+Haiku odpowiadał jako subagent Claude Code, jak w poprzedniej sekcji, przez skrypt z tymi samymi promptami (`ITEMS`, `RECHECK`) i tą samą funkcją `run_tool`. Błędna odpowiedź Haiku przy piwnicy nie podaje limitu 30%, bo wyszukiwanie agenta nie zwróciło str. 17. To błąd sprzed kroku sprawdzania. Na 7 pytaniach krok uruchomił się dwa razy (telewizor, trzęsienie ziemi), nie znalazł wyłączenia i odpowiedź się nie zmieniła. Pozostałych 8 pytań spoza OWU nie powtarzałem: przy odmowie krok się nie uruchamia.
 
 ## Ocena odpowiedzi
 
