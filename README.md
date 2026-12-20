@@ -244,7 +244,7 @@ Krok kosztuje jedno dodatkowe wywołanie modelu przy każdej odpowiedzi i drugie
 | piwnica, Haiku, obecny prompt poprawy | 3 z 4, laptop wyłączony we wszystkich 4 |
 | 7 brakujących pytań z odpowiedzią w OWU, Haiku | 7 z 7 |
 
-Haiku odpowiadał jako subagent Claude Code, jak w poprzedniej sekcji, przez skrypt z tymi samymi promptami (`ITEMS`, `RECHECK`) i tą samą funkcją `run_tool`. Błędna odpowiedź Haiku przy piwnicy nie podaje limitu 30%, bo wyszukiwanie agenta nie zwróciło str. 17. To błąd sprzed kroku sprawdzania. Na 7 pytaniach krok uruchomił się dwa razy (telewizor, trzęsienie ziemi), nie znalazł wyłączenia i odpowiedź się nie zmieniła. Pozostałych 8 pytań spoza OWU nie powtarzałem: przy odmowie krok się nie uruchamia.
+Haiku odpowiadał jako subagent Claude Code, jak w poprzedniej sekcji, przez skrypt z tymi samymi promptami (`ITEMS`, `RECHECK`) i tą samą funkcją `run_tool`. Błędna odpowiedź Haiku przy piwnicy nie podaje limitu 30%, choć agent miał str. 17 z tym limitem (pkt 26.6). To błąd sprzed kroku sprawdzania. Na 7 pytaniach krok uruchomił się dwa razy (telewizor, trzęsienie ziemi), nie znalazł wyłączenia i odpowiedź się nie zmieniła. Pozostałych 8 pytań spoza OWU nie powtarzałem: przy odmowie krok się nie uruchamia.
 
 #### Wcześniejsze wyniki nie zajmują miejsca (2026-12-20)
 
@@ -277,7 +277,9 @@ Wynik z Haiku jako subagentem:
 | powódź | 4 z 4 | 2 z 2 |
 | pozostałe 9 pytań łączących rozdziały | 8 z 9 | 9 z 9 |
 
-Po tej zmianie także piwnica wyszła dobrze, z limitem 30%. To jeden przebieg, więc może to być przypadek.
+Po tej zmianie także piwnica wyszła dobrze, z limitem 30%. Pytanie o piwnicę powtórzyłem 6 razy i wszystkie odpowiedzi są poprawne. Łącznie z przebiegiem powyżej to 7 z 7, a przed zmianą było 3 z 5.
+
+We wcześniejszych błędnych przebiegach agent miał fragment z pkt 26.6 (30% sumy ubezpieczenia ruchomości w lokalu gospodarczym), ale nie powiązał go z piwnicą. W nowych przebiegach limit 30% jest już w pierwszej wersji każdej odpowiedzi. Wyłączenie laptopa (pkt 11.1) pierwsza wersja pomijała w 5 z 6 przebiegów, a krok sprawdzania wyłączeń dopisał je za każdym razem.
 
 ## Ocena odpowiedzi
 
