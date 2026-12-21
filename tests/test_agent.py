@@ -56,18 +56,22 @@ def test_agent_searches_reads_page_and_cites(conn):
 
 def test_agent_must_answer_after_max_rounds(conn):
     add_pages(conn)
-    choices = []
+    calls = []
 
-    def fake_ask(messages, model_setting, tools, tool_choice):
-        choices.append(tool_choice)
-        if tool_choice == "none":
-            assert messages[-1] == {"role": "user", "content": agent.LAST_ROUND}
+    def fake_ask(messages, model_setting, tools=None, tool_choice=None):
+        calls.append(tools)
+        if messages[-1] == {"role": "user", "content": agent.LAST_ROUND}:
+            # bez narzędzi: gpt-oss na Groq przy tool_choice="none" i tak je wywoływał (HTTP 400)
+            assert tools is None
             return {"content": "Odpowiedź [F1]."}
-        return {"tool_calls": [call(f"c{len(choices)}", "search_owu", query="pies")]}
+        if not tools:  # sprawdzanie wyłączeń
+            return {"content": "BRAK"}
+        return {"tool_calls": [call(f"c{len(calls)}", "search_owu", query="pies")]}
 
-    result = agent.run(conn, "czy pies?", fake_embed, no_items(fake_ask))
+    result = agent.run(conn, "czy pies?", fake_embed, fake_ask)
 
-    assert choices == ["auto"] * agent.MAX_ROUNDS + ["none"]
+    assert [bool(tools) for tools in calls[: agent.MAX_ROUNDS + 1]] == [True] * agent.MAX_ROUNDS + [False]
+    assert result["answer"] == "Odpowiedź [F1]."
     assert len(result["steps"]) == agent.MAX_ROUNDS
     assert result["sources"][0]["page"] == 31
 

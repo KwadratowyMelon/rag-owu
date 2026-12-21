@@ -281,6 +281,20 @@ Po tej zmianie także piwnica wyszła dobrze, z limitem 30%. Pytanie o piwnicę 
 
 We wcześniejszych błędnych przebiegach agent miał fragment z pkt 26.6 (30% sumy ubezpieczenia ruchomości w lokalu gospodarczym), ale nie powiązał go z piwnicą. W nowych przebiegach limit 30% jest już w pierwszej wersji każdej odpowiedzi. Wyłączenie laptopa (pkt 11.1) pierwsza wersja pomijała w 5 z 6 przebiegów, a krok sprawdzania wyłączeń dopisał je za każdym razem.
 
+#### Sprawdzenie w aplikacji z gpt-oss-120b (2026-12-21)
+
+Ostatnie zmiany sprawdzałem dotąd z Haiku jako subagentem. Miałem je powtórzyć w aplikacji z Nemotronem, ale FreeLLMAPI odrzuciło wszystkie 42 pytania (HTTP 502, 503 i 429), także krótkie zapytanie testowe. Dlatego pytania łączące rozdziały zadałem agentowi z `openai/gpt-oss-120b` (Groq), z `MAX_ANSWER_TOKENS=2000` i domyślnym limitem 18 000 znaków.
+
+Pierwszy przebieg pokazał błąd w agencie: 5 z 11 pytań kończyło się HTTP 400 „Tool choice is none, but model called a tool”. Po wyczerpaniu rund agent prosił o odpowiedź z `tool_choice="none"`, a gpt-oss mimo to wywoływał narzędzie i Groq odrzucał zapytanie. Ostatnia prośba idzie teraz bez listy narzędzi.
+
+Wynik po poprawce, 10 z 11 pytań (rower na balkonie dostał limit Groq): 4 poprawne odpowiedzi.
+
+- **Za mało szukania:** gpt-oss szuka zwykle 1–2 razy. Przy zalaniu sąsiada nie szukał zasad ugody, przy przeprowadzce nie szukał obowiązku jej zgłoszenia, przy piwnicy nie dostał str. 17 z limitem 30%, a przy powodzi str. 46 z terminem 7 dni.
+- **Sprawdzanie wyłączeń zepsuło odpowiedź przy Berlinie:** pierwsza wersja podawała dobry limit 1000 zł na gotówkę, choć błędnie uznała Berlin za objęty ochroną. Po sprawdzeniu model poprawił zakres terytorialny, ale wyłączenie gotówki z innego miejsca (str. 71) zastosował do napadu i napisał, że w Krakowie limit gotówki to 0 zł.
+- **Pies w Kanadzie:** treść jest poprawna, ale odpowiedź nie cytuje oczekiwanej strony.
+
+Haiku z tą samą funkcją `run_tool` odpowiedział dobrze w 15 z 15 przebiegów pytań łączących rozdziały. Różnica wynika więc głównie z modelu, a nie z wyszukiwania. Pomiaru z Nemotronem nadal brakuje.
+
 ## Ocena odpowiedzi
 
 ```powershell

@@ -157,7 +157,9 @@ def run(conn: psycopg.Connection, question: str, embed: Callable = embed_texts, 
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": output})
     else:  # limit rund: bez tej wiadomości model chce szukać dalej i zwraca pustą odpowiedź
         messages.append({"role": "user", "content": LAST_ROUND})
-        message = ask(messages, model_setting, tools=TOOLS, tool_choice="none")
+        # bez narzędzi zamiast tool_choice="none": gpt-oss na Groq i tak wywoływał narzędzie, a Groq odrzucał
+        # takie zapytanie (HTTP 400 „Tool choice is none, but model called a tool”), 5 z 11 pytań łączących rozdziały
+        message = ask(messages, model_setting)
     draft = message.get("content") or ""
     result = finish(draft, fragments)
     if result["sources"]:
