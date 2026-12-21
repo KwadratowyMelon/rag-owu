@@ -5,3 +5,4 @@ __pycache__/
 data/*.pdf
 eval/answers.json
 eval/answers-agent.json
+eval/subagent/

@@ -297,6 +297,27 @@ Haiku z tą samą funkcją `run_tool` odpowiedział dobrze w 15 z 15 przebiegów
 
 Poprawka dla Berlina: prompt poprawy (`RECHECK`) mówi teraz, że wyłączenie dotyczy rzeczy tylko wtedy, gdy pasują do niej wszystkie jego warunki, np. miejsce, zdarzenie albo rodzaj ubezpieczenia. Z Haiku jako subagentem Berlin wyszedł 2 z 2. W jednym przebiegu krok sprawdzania poprawił zakres terytorialny i zostawił limit 1000 zł. Piwnica wyszła 3 z 3, a laptop był wyłączony za każdym razem. Na gpt-oss tej poprawki nie sprawdziłem, bo skończył się dzienny limit Groq. Różnica wynika więc głównie z modelu, a nie z wyszukiwania. Pomiaru z Nemotronem nadal brakuje.
 
+### Haiku jako subagent (bez płatnego API)
+
+Gdy darmowe modele z API nie działają, agenta można zmierzyć z Claude Haiku jako subagentem Claude Code. Nie kosztuje to nic poza limitem Claude Code. `app/subagent.py` używa tych samych narzędzi, limitów i promptów co `app.agent` (`SYSTEM`, `run_tool`, `ITEMS`, `RECHECK`), a różni się tylko tym, kto odpowiada. Subagent wywołuje narzędzia tym skryptem po jednym, a stan przebiegu jest w `state.json`. Embeddingi zapytań nadal idą przez `EMBED_MODEL`, więc baza i dostawca embeddingów muszą działać.
+
+```powershell
+.venv\Scripts\python -m app.subagent init 2026-12-21/berlin/r1 "W napadzie na ulicy w Berlinie"
+.venv\Scripts\python -m app.subagent prompt 2026-12-21/berlin/r1
+```
+
+`init` z pustym fragmentem (`""`) tworzy osobny folder `q01`, `q02`… dla każdego pytania z `eval/questions.json`. Foldery są w `eval/subagent/`, poza repozytorium.
+
+Wydrukowane polecenie w całości, bez dopisków, przekazuje się w Claude Code subagentowi: narzędzie Agent, `model: haiku`, w tle, osobny subagent dla każdego folderu. Subagent zapisuje `draft.txt`, `items.txt` i, jeśli krok sprawdzania wyłączeń coś znajdzie, `final.txt`. Na koniec:
+
+```powershell
+.venv\Scripts\python -m app.subagent score 2026-12-21/berlin/r1 2026-12-21/berlin/r2
+```
+
+Ocena to ta sama `check_answer` co w `app.evaluate`. Przyczynę błędu widać w `state.json`: zapytania są w `steps`, a strony w `fragments`. Jeśli strony nie ma w `fragments`, zawiodło wyszukiwanie. Jeśli jest, a odpowiedź jej nie używa, zawiódł model.
+
+To nie jest aplikacja z innym modelem. Claude Code dodaje subagentowi własny prompt, a skrypt liczy pojedyncze wywołania narzędzi zamiast rund. Wyniki porównuję więc z wcześniejszymi przebiegami Haiku, a nie z modelami z API.
+
 ## Ocena odpowiedzi
 
 ```powershell
