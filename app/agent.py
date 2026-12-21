@@ -45,7 +45,7 @@ RECHECK = """Wyniki wyszukiwania „{query}”:
 
 {output}
 
-Jeśli te wyniki wyłączają z ochrony albo z odszkodowania którąś rzecz z Twojej odpowiedzi, popraw tylko zdania o tej rzeczy i zacytuj wyłączenie, a pozostałe zdania zostaw bez zmian. Jeśli nie, powtórz odpowiedź bez zmian.
+Jeśli te wyniki wyłączają z ochrony albo z odszkodowania którąś rzecz z Twojej odpowiedzi, popraw tylko zdania o tej rzeczy i zacytuj wyłączenie, a pozostałe zdania zostaw bez zmian. Wyłączenie dotyczy rzeczy tylko wtedy, gdy pasują do niej wszystkie jego warunki, np. miejsce, zdarzenie albo rodzaj ubezpieczenia. Jeśli nie, powtórz odpowiedź bez zmian.
 Napisz samą odpowiedź dla klienta, bez wzmianki o sprawdzaniu ani poprawianiu. Zachowaj oznaczenia [Fn] i zasady z początku rozmowy."""
 
 LAST_ROUND = f"""Limit wyszukiwań wykorzystany, narzędzia są już niedostępne. Napisz teraz odpowiedź na podstawie wyników powyżej i powiedz wprost, czego w nich brakuje.

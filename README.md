@@ -293,7 +293,9 @@ Wynik po poprawce, 10 z 11 pytań (rower na balkonie dostał limit Groq): 4 popr
 - **Sprawdzanie wyłączeń zepsuło odpowiedź przy Berlinie:** pierwsza wersja podawała dobry limit 1000 zł na gotówkę, choć błędnie uznała Berlin za objęty ochroną. Po sprawdzeniu model poprawił zakres terytorialny, ale wyłączenie gotówki z innego miejsca (str. 71) zastosował do napadu i napisał, że w Krakowie limit gotówki to 0 zł.
 - **Pies w Kanadzie:** treść jest poprawna, ale odpowiedź nie cytuje oczekiwanej strony.
 
-Haiku z tą samą funkcją `run_tool` odpowiedział dobrze w 15 z 15 przebiegów pytań łączących rozdziały. Różnica wynika więc głównie z modelu, a nie z wyszukiwania. Pomiaru z Nemotronem nadal brakuje.
+Haiku z tą samą funkcją `run_tool` odpowiedział dobrze w 15 z 15 przebiegów pytań łączących rozdziały.
+
+Poprawka dla Berlina: prompt poprawy (`RECHECK`) mówi teraz, że wyłączenie dotyczy rzeczy tylko wtedy, gdy pasują do niej wszystkie jego warunki, np. miejsce, zdarzenie albo rodzaj ubezpieczenia. Z Haiku jako subagentem Berlin wyszedł 2 z 2. W jednym przebiegu krok sprawdzania poprawił zakres terytorialny i zostawił limit 1000 zł. Piwnica wyszła 3 z 3, a laptop był wyłączony za każdym razem. Na gpt-oss tej poprawki nie sprawdziłem, bo skończył się dzienny limit Groq. Różnica wynika więc głównie z modelu, a nie z wyszukiwania. Pomiaru z Nemotronem nadal brakuje.
 
 ## Ocena odpowiedzi
 
